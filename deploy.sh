@@ -119,18 +119,80 @@ fi
 
 # ---------- 2. 准备程序 ----------
 step "准备程序文件"
+
+# go 版本够不够（本项目要求 1.22+）；参数是 go 可执行文件路径
+go_ok() {
+  local v
+  v=$("$1" version 2>/dev/null | awk '{print $3}') || return 1
+  v=${v#go}; [ -n "$v" ] || return 1
+  local major=${v%%.*} rest=${v#*.} minor=${rest%%.*}
+  [ "$major" -gt 1 ] && return 0
+  [ "$minor" -ge 22 ]
+}
+
+GO_BIN=""
+if command -v go >/dev/null 2>&1 && go_ok "$(command -v go)"; then
+  GO_BIN=$(command -v go)
+fi
+
+# 装 Go：先试 apt（Debian/Ubuntu 自带包，走系统源最快），版本不够再拉官方压缩包
+install_go() {
+  if command -v apt-get >/dev/null 2>&1; then
+    say "${c_dim}  用 apt 安装 golang-go …${c_off}"
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq golang-go >/dev/null 2>&1 || true
+    local g
+    g=$(command -v go || true)
+    if [ -n "$g" ] && go_ok "$g"; then GO_BIN=$g; return 0; fi
+    say "${c_dim}  apt 的 Go 版本偏旧，改用官方压缩包 …${c_off}"
+  fi
+  local arch=amd64
+  case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; esac
+  local ver=1.22.12 url
+  for url in \
+    "https://mirrors.aliyun.com/golang/go$ver.linux-$arch.tar.gz" \
+    "https://golang.google.cn/dl/go$ver.linux-$arch.tar.gz" \
+    "https://go.dev/dl/go$ver.linux-$arch.tar.gz"; do
+    say "${c_dim}  下载 $url${c_off}"
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsSL --connect-timeout 10 -o /tmp/go.tgz "$url" || continue
+    else
+      wget -qT 10 -O /tmp/go.tgz "$url" || continue
+    fi
+    rm -rf /usr/local/go
+    if tar -C /usr/local -xzf /tmp/go.tgz; then
+      rm -f /tmp/go.tgz
+      GO_BIN=/usr/local/go/bin/go
+      if go_ok "$GO_BIN"; then return 0; fi
+    fi
+  done
+  return 1
+}
+
 BIN_SRC=""
 # 用 -f 而不是 -x：从 Release 下载的二进制、或 scp/sftp 传上来的，常常没有执行位
 if [ -f "$SRC_DIR/$APP" ]; then
   BIN_SRC="$SRC_DIR/$APP"
   ok "使用同目录的预编译二进制 $APP（$(du -h "$BIN_SRC" | cut -f1)）"
-elif command -v go >/dev/null 2>&1; then
-  ok "检测到 $(go version | awk '{print $3}')，开始编译（首次约 10 秒）"
-  ( cd "$SRC_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "/tmp/$APP.build" ./cmd/server ) \
+else
+  if [ -z "$GO_BIN" ]; then
+    say "${c_dim}没找到 $APP 二进制，也没装 Go 1.22+。${c_off}"
+    if [ "$ASSUME_YES" = "0" ]; then
+      read -r -p "现在自动安装 Go 并编译？[Y/n] " ans || ans=y
+      case "$ans" in [Nn]*) die "已取消。可自行装 Go（apt install golang-go），或把编译好的 $APP 放到脚本同目录。" ;; esac
+    fi
+    step "安装 Go 1.22（编译用，约 70MB）"
+    install_go || die "自动安装 Go 失败（多半是这台机器连不上软件源）。
+  三个办法任选：
+    1) 先装 Go 1.22+ 再重跑：apt install -y golang-go（Debian 13 / Ubuntu 24.04 自带版本够新）
+    2) 手动下二进制：在别的机器 go build 后把 pvekube 传到脚本同目录，重跑本脚本
+    3) 改用 Docker：docker compose up -d（见 INSTALL.md 方式二）"
+    ok "已安装 $("$GO_BIN" version | awk '{print $3}')"
+  fi
+  ok "开始编译（首次约 10 秒）"
+  ( cd "$SRC_DIR" && CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags='-s -w' -o "/tmp/$APP.build" ./cmd/server ) \
     || die "编译失败，可改用预编译二进制（把 $APP 放到脚本同目录）"
   BIN_SRC="/tmp/$APP.build"
-else
-  die "既没有预编译二进制 $APP，也没装 Go。请装 Go 1.22+（apt install golang-go），或从 Release 下载 $APP 放到脚本同目录。"
 fi
 [ -d "$SRC_DIR/web/static" ] || die "缺少前端目录 web/static（请在仓库根目录运行本脚本）"
 
