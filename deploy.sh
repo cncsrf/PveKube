@@ -198,16 +198,42 @@ fi
 
 mkdir -p "$INSTALL_DIR"
 install -m 0755 "$BIN_SRC" "$INSTALL_DIR/$APP"
+
+# 升级时先保住已接入的 noVNC：下面会 rm -rf 整个 web 目录，
+# 直接换掉的话，用户升级一次控制台就又坏了（源码目录里本来就没有 novnc）。
+NOVNC_BACKUP=""
+if [ -d "$INSTALL_DIR/web/static/novnc" ]; then
+  NOVNC_BACKUP=$(mktemp -d)
+  cp -r "$INSTALL_DIR/web/static/novnc" "$NOVNC_BACKUP/novnc"
+fi
+
 rm -rf "$INSTALL_DIR/web"
 cp -r "$SRC_DIR/web" "$INSTALL_DIR/web"
 mkdir -p "$INSTALL_DIR/data"
 ok "已安装到 $INSTALL_DIR"
 
-# 控制台（noVNC）：系统装了就直接借过来，省得用户手动拷
-if [ -d /usr/share/novnc ] && [ ! -d "$INSTALL_DIR/web/static/novnc" ]; then
-  cp -r /usr/share/novnc "$INSTALL_DIR/web/static/novnc"
-  ok "已接入 noVNC 静态资源（/usr/share/novnc）"
+# 控制台（noVNC）：没有就装一个，装不上再提示手动处理。
+# 之前只在系统已装 novnc 时才拷贝，缺了就悄悄留个空目录，控制台页面永远转圈看不出原因。
+if [ ! -d "$INSTALL_DIR/web/static/novnc" ]; then
+  if [ -n "$NOVNC_BACKUP" ] && [ -d "$NOVNC_BACKUP/novnc" ]; then
+    cp -r "$NOVNC_BACKUP/novnc" "$INSTALL_DIR/web/static/novnc"
+    ok "已保留原有的 noVNC 静态资源"
+  elif [ ! -d /usr/share/novnc ]; then
+    say "  正在安装 noVNC（网页控制台需要）…"
+    if command -v apt-get >/dev/null 2>&1; then
+      apt-get update -qq >/dev/null 2>&1 || true
+      apt-get install -y -qq novnc >/dev/null 2>&1 || true
+    fi
+  fi
+  if [ ! -d "$INSTALL_DIR/web/static/novnc" ] && [ -d /usr/share/novnc ]; then
+    cp -r /usr/share/novnc "$INSTALL_DIR/web/static/novnc"
+    ok "已接入 noVNC 静态资源（/usr/share/novnc）"
+  fi
+  if [ ! -d "$INSTALL_DIR/web/static/novnc" ]; then
+    say "${c_dim}  noVNC 未装上，网页控制台暂不可用（不影响其它功能）${c_off}"
+  fi
 fi
+[ -n "$NOVNC_BACKUP" ] && rm -rf "$NOVNC_BACKUP"
 
 # ---------- 3. 写配置 ----------
 json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
@@ -295,4 +321,4 @@ fi
 say "  配置文   : $CFG_PATH（改完 systemctl restart $APP）"
 say "  日志     : journalctl -u $APP -f"
 [ -d "$INSTALL_DIR/web/static/novnc" ] || \
-  say "\n${c_dim}提示：网页控制台需要 noVNC 静态文件。装好后执行 apt install -y novnc 再把 /usr/share/novnc 拷到 $INSTALL_DIR/web/static/novnc，或直接重跑本脚本自动接入。${c_off}"
+  say "\n${c_dim}提示：网页控制台需要 noVNC 静态文件，当前未能自动装上。${c_off}\n${c_dim}  装好后执行：apt install -y novnc && cp -r /usr/share/novnc $INSTALL_DIR/web/static/novnc${c_off}\n${c_dim}  或直接重跑本脚本，会自动安装并接入。${c_off}"

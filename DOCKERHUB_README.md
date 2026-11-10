@@ -21,6 +21,7 @@ PVE 官方面板功能完整，但偏向工程师思维，普通用户上手门�
 docker run -d --name pvekube --restart unless-stopped \
   --network host \
   -v /opt/pvekube/data:/app/data \
+  -v /usr/share/novnc:/app/web/static/novnc:ro \
   -e PVE_URL=https://192.168.1.10:8006 \
   -e PVE_PASSWORD='PVE 的 root 密码' \
   ad80a1/pvekube:latest
@@ -49,7 +50,7 @@ docker run -d --name pvekube --restart unless-stopped \
 ### 两个要点
 
 - **`--network host` 是必须的**：docker bridge 网络访问 PVE 的 8006 常常 `no route to host`，用宿主机网络最省事。
-- **网页控制台需要 noVNC**：宿主机装了 noVNC 的话加一行 `-v /usr/share/novnc:/app/web/static/novnc:ro`；不加只影响控制台，其余功能正常。
+- **网页控制台需要 noVNC**：宿主机先 `apt install -y novnc`，上面命令里那行 `-v /usr/share/novnc:...` 就是给它用的；不装、不挂只影响控制台，其余功能正常。
 
 也可以直接用仓库里的 `docker-compose.yml`（把两个必填值改掉即可）：
 

@@ -44,7 +44,7 @@ PVE 密码（输入不回显）                      ← PVE 的 root 密码
    或者直接用同目录的预编译二进制，装到 **`/opt/pvekube`**；
 2. 生成 `/opt/pvekube/config.json`（权限 600，面板密码以 `sha256(salt:密码)` 存，不存明文）；
 3. 注册并开机自启 systemd 服务 `pvekube`，随即启动；
-4. 如果系统装了 `novnc`，顺手接进面板，网页控制台立刻可用。
+4. 没装 `novnc` 的话脚本会自动装上并接进面板，网页控制台立刻可用。
 
 最后会打印访问地址：
 
@@ -70,6 +70,7 @@ PVE 密码（输入不回显）                      ← PVE 的 root 密码
 docker run -d --name pvekube --restart unless-stopped \
   --network host \
   -v /opt/pvekube/data:/app/data \
+  -v /usr/share/novnc:/app/web/static/novnc:ro \
   -e TZ=Asia/Shanghai \
   -e PVE_URL=https://<PVE地址>:8006 \
   -e PVE_PASSWORD='<PVE密码>' \
@@ -101,8 +102,8 @@ docker run -d --name pvekube --restart unless-stopped \
 - **配置文件只生成一次**：`config.json` 落到数据卷后，之后启动一律以文件为准、不再读环境变量。
   想改地址/密码，直接编辑 `/opt/pvekube/data/config.json` 再 `docker restart pvekube`，
   或者删掉这个文件让环境变量重新生效。
-- **网页控制台需要 noVNC**：宿主机 `apt install -y novnc` 后，在上面命令里补一行
-  `-v /usr/share/novnc:/app/web/static/novnc:ro`。不挂只影响控制台，其它功能正常。
+- **网页控制台需要 noVNC**：上面命令里那行 `-v /usr/share/novnc:...` 就是给它用的，
+  宿主机先执行 `apt install -y novnc`。不装、不挂只会让控制台提示「缺少 noVNC 组件」，其它功能正常。
 - **数据持久化**：`-v /opt/pvekube/data:/app/data` 不能省，`config.json`、站点文案、审计日志都在里面。
 
 也可以用仓库里的 `docker-compose.yml`（先把里面的 PVE 地址、密码改成自己的）：
@@ -120,12 +121,12 @@ docker compose up -d
 
 1. **登录改密码**：右上角头像 → 账号安全。改完会自动退出，用新密码重新登录。
 2. **改站点名称**：系统配置 → 站点信息（默认「维立方 PVE 管理面板」）。改文案不需要重启。
-3. **确认控制台可用**：随便进一台虚拟机 → 控制台。黑屏或 404 说明缺 noVNC：
+3. **确认控制台可用**：随便进一台虚拟机 → 控制台。页面若提示「缺少 noVNC 组件」，说明静态文件没到位：
    ```bash
    apt install -y novnc
-   cp -r /usr/share/novnc/* /opt/pvekube/web/static/novnc/
+   cp -r /usr/share/novnc/. /opt/pvekube/web/static/novnc/
    ```
-   （`deploy.sh` 再跑一次会自动接，不用手工拷。）
+   （`deploy.sh` 再跑一次会自动安装并接入，不用手工拷；升级也不会把已接入的 noVNC 弄丢。）
 
 ---
 

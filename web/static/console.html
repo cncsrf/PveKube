@@ -24,7 +24,28 @@
 <div id="screen"><div class="msg" id="msg"><div class="spinner"></div><div>正在建立控制台连接…</div></div></div>
 <script src="api.js?v=20261110q"></script>
 <script type="module">
-import RFB from './novnc/core/rfb.js';
+// noVNC 用「动态 import」载入，不能用静态 import：
+// 静态 import 在文件缺失（404）时会让整个 module 脚本静默失败 —— 页面上什么都不显示，
+// 只是一直转圈，用户完全看不出是缺组件还是 PVE 那边有问题。动态 import 才能 catch 住。
+let RFB = null;
+
+async function loadRFB() {
+  if (RFB) return RFB;
+  try {
+    const mod = await import('./novnc/core/rfb.js');
+    RFB = mod.default || mod;
+    return RFB;
+  } catch (e) {
+    // 分清「文件不存在」和「文件存在但加载出错」，提示才准确
+    let missing = false;
+    try {
+      const r = await fetch('./novnc/core/rfb.js', { cache: 'no-store' });
+      missing = !r.ok;
+    } catch (_) { missing = true; }
+    if (missing) throw new Error('NOVNC_MISSING');
+    throw e;
+  }
+}
 
 const vmid = new URLSearchParams(location.search).get('vmid');
 const screenEl = document.getElementById('screen');
@@ -43,6 +64,20 @@ async function connect() {
   if (rfb) { try { rfb.disconnect(); } catch (e) { } rfb = null; }
   showMsg('<div class="spinner"></div><div>正在建立控制台连接…</div>');
 
+  let RFBClass;
+  try {
+    RFBClass = await loadRFB();
+  } catch (e) {
+    if (e && e.message === 'NOVNC_MISSING') {
+      fail('缺少 noVNC 组件', '控制台需要 noVNC 静态文件。请在面板所在服务器上执行：' +
+        'apt install -y novnc，然后重跑 deploy.sh（或把 /usr/share/novnc 拷到 ' +
+        'web/static/novnc/ 目录）后刷新本页。');
+    } else {
+      fail('控制台组件加载失败', (e && e.message) || '');
+    }
+    return;
+  }
+
   let p;
   try {
     p = await API.post(`/api/vms/${vmid}/vncproxy`);
@@ -59,7 +94,7 @@ async function connect() {
   const cred = { password: p.ticket };
 
   try {
-    rfb = new RFB(screenEl, url, { shared: true, credentials: cred });
+    rfb = new RFBClass(screenEl, url, { shared: true, credentials: cred });
   } catch (e) {
     fail('无法建立控制台连接', e.message);
     return;

@@ -62,6 +62,7 @@ sudo bash deploy.sh
 docker run -d --name pvekube --restart unless-stopped \
   --network host \
   -v /opt/pvekube/data:/app/data \
+  -v /usr/share/novnc:/app/web/static/novnc:ro \
   -e PVE_URL=https://192.168.1.10:8006 \
   -e PVE_PASSWORD='PVE 的 root 密码' \
   ad80a1/pvekube:latest
@@ -69,7 +70,9 @@ docker run -d --name pvekube --restart unless-stopped \
 
 打开 `http://<服务器IP>:8080`，账号 `admin` / 密码 `admin888`，**登录后请先改密码**。
 
-`--network host` 是为了让容器直接连到 PVE 的 8006。其它参数（面板密码、端口、Token 认证）见 [`INSTALL.md`](INSTALL.md)。
+- `--network host` 是为了让容器直接连到 PVE 的 8006。
+- 挂 `novnc` 那一行是为了网页控制台，宿主机先 `apt install -y novnc`；不挂只有控制台不可用，其余功能正常。
+- 其它参数（面板密码、端口、Token 认证）见 [`INSTALL.md`](INSTALL.md)。
 
 ## 架构
 
