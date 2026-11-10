@@ -125,7 +125,8 @@ go_ok() {
   local v
   v=$("$1" version 2>/dev/null | awk '{print $3}') || return 1
   v=${v#go}; [ -n "$v" ] || return 1
-  local major=${v%%.*} rest=${v#*.} minor=${rest%%.*}
+  local major minor rest
+  major=${v%%.*}; rest=${v#*.}; minor=${rest%%.*}
   [ "$major" -gt 1 ] && return 0
   [ "$minor" -ge 22 ]
 }
