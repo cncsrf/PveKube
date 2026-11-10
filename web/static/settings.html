@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>系统配置 - 维立方 PVE 管理面板</title>
+<link rel="stylesheet" href="style.css?v=20261110q">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<div class="navbar" id="navbar"></div>
+<div class="page">
+  <div class="breadcrumb-bar crumb-bar-flex">
+    <div class="breadcrumb">
+      <span class="breadcrumb-label"><i class="fa-solid fa-gear"></i> 系统管理</span>
+    </div>
+  </div>
+
+  <div class="settings-layout">
+    <!-- 左侧分区导航 -->
+    <div class="settings-nav">
+      <a class="active" data-tab="site" onclick="switchTab('site')"><i class="fa-solid fa-signature"></i>站点信息</a>
+      <a data-tab="account" onclick="switchTab('account')"><i class="fa-solid fa-key"></i>账号安全</a>
+      <a data-tab="backup" onclick="switchTab('backup')"><i class="fa-solid fa-box-archive"></i>备份恢复</a>
+      <div class="nav-sep"></div>
+      <a data-tab="env" onclick="switchTab('env')"><i class="fa-solid fa-circle-info"></i>运行环境</a>
+      <a data-tab="audit" onclick="switchTab('audit')"><i class="fa-solid fa-clipboard-list"></i>审计日志</a>
+    </div>
+
+    <!-- 右侧内容 -->
+    <div class="settings-body">
+      <!-- 站点信息 -->
+      <div class="card settings-panel active" data-panel="site">
+        <div class="card-head">
+          <h3><i class="fa-solid fa-signature"></i>站点信息</h3>
+          <span class="head-extra">只影响面板显示，不动 PVE</span>
+        </div>
+        <div class="card-body">
+          <div class="form-group">
+            <label>站点名称 <b>*</b></label>
+            <input class="form-input" id="fSiteName" maxlength="60" placeholder="维立方 PVE 管理面板">
+          </div>
+          <div class="form-group">
+            <label>页脚版权文字 <b>*</b></label>
+            <input class="form-input" id="fFooter" maxlength="120" placeholder="XX 公司 · 内部使用">
+          </div>
+          <div class="settings-foot">
+            <span class="foot-note">保存后立即生效，无需重启</span>
+            <button class="btn-sm primary" id="btnSite" onclick="saveSite()"><i class="fa-solid fa-check"></i>保存</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 账号安全 -->
+      <div class="card settings-panel" data-panel="account">
+        <div class="card-head">
+          <h3><i class="fa-solid fa-key"></i>账号安全</h3>
+          <span class="head-extra">单用户，改完即写回 config.json</span>
+        </div>
+        <div class="card-body">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>用户名</label>
+              <input class="form-input" id="fUser" disabled>
+            </div>
+            <div class="form-group">
+              <label>原密码 <b>*</b></label>
+              <input class="form-input" id="fOld" type="password" autocomplete="current-password" placeholder="当前登录密码">
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>新密码 <b>*</b></label>
+              <input class="form-input" id="fNew" type="password" autocomplete="new-password" placeholder="至少 6 位">
+            </div>
+            <div class="form-group">
+              <label>确认新密码 <b>*</b></label>
+              <input class="form-input" id="fNew2" type="password" autocomplete="new-password" placeholder="再输一次">
+            </div>
+          </div>
+          <div class="settings-foot">
+            <span class="foot-note">改完密码会退出登录，需用新密码重新登录</span>
+            <button class="btn-sm primary" id="btnPwd" onclick="changePwd()"><i class="fa-solid fa-shield-halved"></i>修改密码</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== 数据库备份 ===== -->
+      <div class="card settings-panel" data-panel="backup">
+        <div class="card-head">
+          <div>
+            <h3>数据库备份</h3>
+            <div class="bk-sub">备份面板配置与运行数据（config.json / ui.json / audit.jsonl）</div>
+          </div>
+          <div class="bk-head-actions">
+            <button class="btn-sm primary" onclick="runAutoBackup()">立即备份</button>
+            <button class="btn-sm" id="bkRuleBtn" onclick="toggleBkRule()">备份规则</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="bk-status" id="abStatus"><span class="bk-status-dot"></span><span id="abNext">未启用</span></div>
+
+          <table class="vm-table bk-table">
+            <thead><tr>
+              <th>备份时间</th><th>备份类型</th><th>备份文件名</th><th>大小</th><th>状态</th><th>管理</th>
+            </tr></thead>
+            <tbody id="abList"><tr><td colspan="6" class="empty">读取中…</td></tr></tbody>
+          </table>
+
+          <!-- 定时备份配置（默认收起，点「备份规则」展开） -->
+          <div class="bk-rule" id="bkRule" style="display:none">
+            <div class="bk-rule-head">
+              <div>
+                <h4>定时备份配置</h4>
+                <span>按计划在服务器本地留存备份，无需人工干预</span>
+              </div>
+              <label class="switch"><input type="checkbox" id="abEnable"><span class="slider"></span></label>
+            </div>
+            <div class="bk-rule-body">
+              <div class="bk-field">
+                <label>执行频率</label>
+                <div class="bk-field-ctl">
+                  <select class="form-input" id="abFreq" onchange="onFreqChange()">
+                    <option value="daily">每天</option>
+                    <option value="weekly">每周</option>
+                  </select>
+                  <select class="form-input" id="abDow" style="display:none">
+                    <option value="1">周一</option><option value="2">周二</option><option value="3">周三</option>
+                    <option value="4">周四</option><option value="5">周五</option><option value="6">周六</option><option value="7">周日</option>
+                  </select>
+                  <span class="bk-sep">时间</span>
+                  <input class="form-input" id="abHour" type="number" min="0" max="23" value="3">
+                  <span class="bk-colon">:</span>
+                  <input class="form-input" id="abMin" type="number" min="0" max="59" value="0">
+                </div>
+              </div>
+              <div class="bk-field">
+                <label>保留份数</label>
+                <div class="bk-field-ctl">
+                  <input class="form-input" id="abKeep" type="number" min="1" max="60" value="7">
+                  <span class="ab-meta">超过后自动删除最旧的（每份含 config.json / ui.json / 审计日志）</span>
+                </div>
+              </div>
+            </div>
+            <div class="bk-rule-foot">
+              <span class="ab-meta">修改后需点击「保存设置」才会生效</span>
+              <button class="btn-sm primary" onclick="saveAutoBackup()">保存设置</button>
+            </div>
+          </div>
+
+          <div class="settings-foot">
+            <span class="foot-note">手动下载的备份不会在服务器留存</span>
+            <button class="btn-sm" onclick="doBackup()">下载当前配置（zip）</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== 数据库恢复 ===== -->
+      <div class="card settings-panel" data-panel="backup">
+        <div class="card-head">
+          <div>
+            <h3>数据库恢复</h3>
+            <div class="bk-sub">从服务器备份记录或本地备份文件还原平台数据</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="restore-grid">
+            <div class="restore-tile">
+              <div class="rt-title">从历史恢复</div>
+              <div class="rt-desc">选择服务器已留存的备份记录，一键还原</div>
+              <div class="rt-form">
+                <select class="form-input" id="restoreSel"><option value="">暂无可用备份</option></select>
+                <button class="btn-sm primary" onclick="restoreFromHistory()">恢复到该备份</button>
+              </div>
+            </div>
+            <div class="restore-tile">
+              <div class="rt-title">从文件恢复</div>
+              <div class="rt-desc">上传本地备份 zip 文件进行还原</div>
+              <div class="rt-form">
+                <button class="btn-sm" onclick="document.getElementById('fBackup').click()">选择备份文件</button>
+                <input type="file" id="fBackup" accept=".zip" style="display:none" onchange="onPick(this)">
+                <span class="pick-name" id="pickName">未选择文件</span>
+                <button class="btn-sm primary" onclick="doRestore()">上传恢复</button>
+              </div>
+            </div>
+          </div>
+          <div class="restore-warn">
+            <b>恢复会覆盖</b>服务器上的 <span class="mono">config.json</span>（账号与 PVE 连接）、
+            <span class="mono">ui.json</span>（站点文案）、<span class="mono">audit.jsonl</span>（审计日志）。
+            原文件会先留一份到 <span class="mono">data/restore-bak-&lt;时间&gt;/</span>；
+            <b>密码与 PVE 连接需重启面板服务才生效</b>。
+          </div>
+        </div>
+      </div>
+
+      <!-- 运行环境（只读） -->
+      <div class="card settings-panel" data-panel="env">
+        <div class="card-head">
+          <h3><i class="fa-solid fa-circle-info"></i>运行环境</h3>
+          <span class="head-extra">只读 · 实时取自 PVE API</span>
+        </div>
+        <div class="card-body">
+
+          <div class="env-hero">
+            <div class="hero-item"><span class="hi-k">节点状态</span><span class="hi-v" id="eState">—</span></div>
+            <div class="hero-item"><span class="hi-k">运行时间</span><span class="hi-v" id="eUptime">—</span></div>
+            <div class="hero-item"><span class="hi-k">CPU 使用率</span><span class="hi-v" id="eCpu">—</span></div>
+            <div class="hero-item"><span class="hi-k">内存使用</span><span class="hi-v" id="eMem">—</span></div>
+            <div class="hero-item"><span class="hi-k">根分区</span><span class="hi-v" id="eRoot">—</span></div>
+            <div class="hero-item"><span class="hi-k">平均负载</span><span class="hi-v" id="eLoad">—</span></div>
+            <div class="hero-item"><span class="hi-k">IO 延迟</span><span class="hi-v" id="eIo">—</span></div>
+            <div class="hero-item"><span class="hi-k">可更新包</span><span class="hi-v" id="eUpd">—</span></div>
+          </div>
+
+          <div class="env-sec">
+            <div class="env-sec-head"><i class="fa-solid fa-server"></i>主机</div>
+            <div class="kv-grid">
+              <div class="kv"><span class="k">节点名称</span><span class="v mono" id="eNode">—</span></div>
+              <div class="kv"><span class="k">节点地址</span><span class="v mono" id="eNodeIp">—</span></div>
+              <div class="kv"><span class="k">PVE 版本</span><span class="v mono" id="ePveVer">—</span></div>
+              <div class="kv"><span class="k">内核版本</span><span class="v mono" id="eKernel">—</span></div>
+              <div class="kv"><span class="k">启动模式</span><span class="v" id="eBoot">—</span></div>
+              <div class="kv"><span class="k">安全启动</span><span class="v" id="eSecure">—</span></div>
+              <div class="kv"><span class="k">系统架构</span><span class="v mono" id="eArch">—</span></div>
+              <div class="kv"><span class="k">KSM 内存合并</span><span class="v" id="eKsm">—</span></div>
+            </div>
+          </div>
+
+          <div class="env-sec">
+            <div class="env-sec-head"><i class="fa-solid fa-plug"></i>面板连接</div>
+            <div class="kv-grid">
+              <div class="kv"><span class="k">PVE 实例</span><span class="v" id="vInstance">—</span></div>
+              <div class="kv"><span class="k">PVE 登录用户</span><span class="v mono" id="vPveUser">—</span></div>
+              <div class="kv"><span class="k">PVE API 地址</span><span class="v mono" id="vPveUrl">—</span></div>
+              <div class="kv"><span class="k">面板监听地址</span><span class="v mono" id="vListen">—</span></div>
+              <div class="kv"><span class="k">数据目录</span><span class="v mono" id="vDataDir">—</span></div>
+              <div class="kv"><span class="k">管理员账号</span><span class="v mono" id="vAdmin">—</span></div>
+              <div class="kv"><span class="k">单次登录有效期</span><span class="v" id="vSess">—</span></div>
+              <div class="kv"><span class="k">工作模式</span><span class="v" id="vMode">—</span></div>
+            </div>
+          </div>
+
+          <div class="env-sec">
+            <div class="env-sec-head"><i class="fa-solid fa-microchip"></i>处理器与内存</div>
+            <div class="kv-grid">
+              <div class="kv"><span class="k">处理器型号</span><span class="v" id="eCpuModel">—</span></div>
+              <div class="kv"><span class="k">插槽 / 核心 / 线程</span><span class="v" id="eCpuLayout">—</span></div>
+              <div class="kv"><span class="k">主频</span><span class="v" id="eCpuMhz">—</span></div>
+              <div class="kv"><span class="k">硬件虚拟化</span><span class="v" id="eHvm">—</span></div>
+              <div class="kv"><span class="k">内存总量 / 已用</span><span class="v" id="eMemDetail">—</span></div>
+              <div class="kv"><span class="k">SWAP 总量 / 已用</span><span class="v" id="eSwap">—</span></div>
+              <div class="kv"><span class="k">根分区容量 / 已用</span><span class="v" id="eRootDetail">—</span></div>
+              <div class="kv"><span class="k">KSM 共享内存</span><span class="v" id="eKsm2">—</span></div>
+            </div>
+          </div>
+
+          <div class="env-sec">
+            <div class="env-sec-head"><i class="fa-solid fa-clock"></i>时间与 DNS</div>
+            <div class="kv-grid">
+              <div class="kv"><span class="k">时区</span><span class="v mono" id="eTz">—</span></div>
+              <div class="kv"><span class="k">节点本地时间</span><span class="v mono" id="eNow">—</span></div>
+              <div class="kv"><span class="k">DNS 服务器</span><span class="v mono" id="eDns">—</span></div>
+              <div class="kv"><span class="k">搜索域</span><span class="v mono" id="eSearch">—</span></div>
+            </div>
+          </div>
+
+          <div class="env-sec">
+            <div class="env-sec-head"><i class="fa-solid fa-hard-drive"></i>存储池</div>
+            <div class="env-table-wrap">
+              <table class="vm-table">
+                <thead><tr><th>名称</th><th>类型</th><th>内容</th><th class="r">已用 / 容量</th><th>使用率</th><th>状态</th></tr></thead>
+                <tbody id="eStorage"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="env-sec">
+            <div class="env-sec-head"><i class="fa-solid fa-compact-disc"></i>物理磁盘</div>
+            <div class="env-table-wrap">
+              <table class="vm-table">
+                <thead><tr><th>设备</th><th>型号</th><th>介质</th><th class="r">容量</th><th>健康</th><th>磨损</th></tr></thead>
+                <tbody id="eDisks"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="env-sec">
+            <div class="env-sec-head"><i class="fa-solid fa-network-wired"></i>网络接口</div>
+            <div class="env-table-wrap">
+              <table class="vm-table">
+                <thead><tr><th>接口</th><th>类型</th><th>地址</th><th>网关</th><th>状态</th></tr></thead>
+                <tbody id="eNet"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="settings-foot">
+            <span class="foot-note">面板只代理 PVE API，不存虚拟机数据；改连接信息请编辑服务器上的 config.json</span>
+            <button class="btn-sm" onclick="testConn()"><i class="fa-solid fa-plug-circle-check"></i>测试连接</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 日志（审计） -->
+      <div class="card settings-panel" data-panel="audit">
+        <div class="card-head">
+          <h3><i class="fa-solid fa-clipboard-list"></i>审计日志</h3>
+          <button class="btn-sm danger" onclick="clearAudit()">清空审计日志</button>
+        </div>
+        <div class="card-body">
+          <div class="table-toolbar">
+            <div class="search-box">
+              <i class="fa-solid fa-magnifying-glass" style="color:#94a3b8;font-size:.85rem"></i>
+              <input type="text" id="kw" placeholder="搜索操作 / 目标 / IP" oninput="auditReload()">
+            </div>
+            <div class="toolbar-right">
+              <select id="fResult" onchange="auditReload()">
+                <option value="">全部结果</option>
+                <option value="成功">仅成功</option>
+                <option value="失败">仅失败</option>
+              </select>
+              <select id="fSize" onchange="auditReload()">
+                <option value="20">20 条/页</option>
+                <option value="50">50 条/页</option>
+                <option value="100">100 条/页</option>
+              </select>
+            </div>
+          </div>
+          <table class="vm-table" style="table-layout:fixed">
+            <thead><tr>
+              <th style="width:170px">时间</th>
+              <th style="width:170px">操作</th>
+              <th style="width:250px">目标对象</th>
+              <th class="col-c" style="width:96px">结果</th>
+              <th style="width:140px">来源 IP</th>
+              <th style="width:auto">详情</th>
+            </tr></thead>
+            <tbody id="auditRows"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+          </table>
+          <div class="pagination compact" id="auditPager"><span class="total">—</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<footer>维立方 PVE 管理面板 · PveKube</footer>
+
+<script src="api.js?v=20261110q"></script>
+<script src="app.js?v=20261110q"></script>
+<script>
+function v(id) { return document.getElementById(id); }
+
+const TABS = ['site', 'account', 'backup', 'env', 'audit'];
+let ENV_LOADED = false;
+
+/* 分区切换；支持 ?tab=xxx 深链（与 KVM settings 一致） */
+function switchTab(name) {
+  if (!TABS.includes(name)) name = 'site';
+  document.querySelectorAll('.settings-nav a[data-tab]').forEach(a => a.classList.toggle('active', a.dataset.tab === name));
+  document.querySelectorAll('.settings-panel').forEach(p => p.classList.toggle('active', p.dataset.panel === name));
+  const url = new URL(location.href);
+  url.searchParams.set('tab', name);
+  history.replaceState(null, '', url);
+  if (name === 'env' && !ENV_LOADED) loadEnv();
+}
+
+async function load() {
+  try {
+    const s = await API.get('/api/settings');
+    v('fSiteName').value = s.siteName || '';
+    v('fFooter').value = s.footer || '';
+    v('fUser').value = s.username || '';
+    v('vInstance').textContent = s.pveName || '—';
+    v('vPveUser').textContent = s.pveUser || '—';
+    v('vPveUrl').textContent = s.pveUrl || '—';
+    v('vDataDir').textContent = s.dataDir || '—';
+    v('vSess').textContent = (s.sessionHr || 24) + ' 小时';
+    loadAutoBackup();
+    loadAudit();
+    if (document.querySelector('.settings-panel[data-panel="env"].active')) loadEnv();
+  } catch (e) {
+    toast('读取配置失败：' + e.message, false);
+  }
+}
+
+async function saveSite() {
+  const siteName = v('fSiteName').value.trim(), footer = v('fFooter').value.trim();
+  if (!siteName || !footer) { toast('站点名称与页脚文字都不能为空', false); return; }
+  const btn = v('btnSite'); btn.disabled = true;
+  try {
+    await API.put('/api/settings/site', { siteName, footer });
+    // 当前页立刻跟随，不用刷新
+    const el = document.getElementById('siteName');
+    if (el) el.textContent = siteName;
+    const ft = document.querySelector('footer');
+    if (ft) ft.textContent = footer;
+    document.title = document.title.replace(/ - .*$/, ' - ' + siteName);
+    toast('站点信息已保存');
+  } catch (e) {
+    toast(e.message, false);
+  } finally { btn.disabled = false; }
+}
+
+async function changePwd() {
+  const oldP = v('fOld').value, newP = v('fNew').value, newP2 = v('fNew2').value;
+  if (!oldP || !newP) { toast('请填写原密码和新密码', false); return; }
+  if (newP !== newP2) { toast('两次输入的新密码不一致', false); return; }
+  const btn = v('btnPwd'); btn.disabled = true;
+  try {
+    await API.post('/api/settings/password', { oldPassword: oldP, newPassword: newP, confirmPassword: newP2 });
+    v('fOld').value = v('fNew').value = v('fNew2').value = '';
+    toast('密码已修改，请用新密码重新登录');
+    // 改完密码直接退到登录页，避免旧密码还能用的时候人还挂在里面
+    setTimeout(() => { API.post('/api/logout').catch(() => { }).then(() => { location.href = 'login.html'; }); }, 900);
+  } catch (e) {
+    toast(e.message, false);
+    btn.disabled = false;
+  }
+}
+
+async function doBackup() {
+  // 用 fetch 取回 zip 再触发下载：文件名走 X-Backup-Filename，避免依赖 Content-Disposition
+  try {
+    const resp = await fetch('/api/settings/backup');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const blob = await resp.blob();
+    const name = resp.headers.get('X-Backup-Filename') || 'pve-panel-backup.zip';
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast('备份已下载：' + name);
+  } catch (e) {
+    toast('备份失败：' + e.message, false);
+  }
+}
+
+function onPick(input) {
+  const f = input.files[0];
+  v('pickName').textContent = f ? f.name + '（' + fmtSize(f.size) + '）' : '未选择文件';
+}
+
+async function doRestore() {
+  const f = v('fBackup').files[0];
+  if (!f) { toast('请先选择备份 zip 文件', false); return; }
+  if (!(await confirmAction('恢复会覆盖服务器上的 config.json / ui.json / 审计日志，确定继续？'))) return;
+  const fd = new FormData();
+  fd.append('file', f);
+  try {
+    const resp = await fetch('/api/settings/restore', { method: 'POST', body: fd });
+    const j = await resp.json().catch(() => null);
+    if (!resp.ok || (j && j.code !== 0)) throw new Error((j && j.msg) || ('HTTP ' + resp.status));
+    toast('已恢复：' + (j.data.restored || []).join('、') + '（密码需重启服务生效）');
+    v('fBackup').value = '';
+    v('pickName').textContent = '未选择文件';
+    load();
+  } catch (e) {
+    toast('恢复失败：' + e.message, false);
+  }
+}
+
+async function clearAudit() {
+  if (!(await confirmAction('确定清空审计日志？清空后不可恢复。'))) return;
+  try {
+    await API.post('/api/audit/clear');
+    toast('审计日志已清空');
+    load();
+  } catch (e) { toast(e.message, false); }
+}
+
+async function testConn() {
+  try {
+    await API.get('/api/health');
+    toast('PVE 连接正常');
+  } catch (e) {
+    toast('PVE 连接失败：' + e.message, false);
+  }
+}
+
+/* ===== 自动备份 ===== */
+async function loadAutoBackup() {
+  try {
+    const d = await API.get('/api/autobackup');
+    v('abEnable').checked = !!d.enabled;
+    v('abFreq').value = d.freq || 'daily';
+    v('abDow').value = String(d.dow || 1);
+    v('abHour').value = d.hour != null ? d.hour : 3;
+    v('abMin').value = d.minute != null ? d.minute : 0;
+    v('abKeep').value = d.retention || 7;
+    onFreqChange();
+    const next = d.nextRun ? fmtTime(d.nextRun) : '';
+    v('abNext').textContent = d.enabled ? ('自动备份已启用 · 下次执行 ' + (next || '即将执行')) : '自动备份未启用';
+    v('abStatus').classList.toggle('on', !!d.enabled);
+    const list = d.files || [];
+    v('abList').innerHTML = list.length
+      ? list.map(f => {
+          const n = encodeURIComponent(f.name);
+          return `<tr>
+            <td>${f.time ? fmtTime(f.time) : '—'}</td>
+            <td>本地备份</td>
+            <td class="mono">${escA(f.name)}</td>
+            <td>${fmtSize(f.size)}</td>
+            <td>${(f.status === '失败' || f.status === 'failed' || f.ok === false) ? '<span class="txt-bad">失败</span>' : '成功'}</td>
+            <td><div class="bk-actions">
+              <button class="act act-success" onclick="dlAutoBackup('${n}')">下载</button>
+              <button class="act act-danger" onclick="delAutoBackup('${n}')">删除</button>
+            </div></td>
+          </tr>`;
+        }).join('')
+      : '<tr><td colspan="6" class="empty">暂无备份记录，点击右上角「立即备份」生成一份</td></tr>';
+    v('restoreSel').innerHTML = list.length
+      ? list.map(f => `<option value="${encodeURIComponent(f.name)}">${escA(f.name)}（${fmtSize(f.size)}）</option>`).join('')
+      : '<option value="">暂无可用备份</option>';
+  } catch (e) {
+    v('abNext').textContent = '读取失败';
+    v('abList').innerHTML = '<tr><td colspan="6" class="empty">读取备份记录失败</td></tr>';
+  }
+}
+function onFreqChange() {
+  v('abDow').style.display = v('abFreq').value === 'weekly' ? '' : 'none';
+}
+function toggleBkRule() {
+  const box = v('bkRule'), btn = v('bkRuleBtn');
+  const hidden = box.style.display === 'none';
+  box.style.display = hidden ? '' : 'none';
+  btn.textContent = hidden ? '收起规则' : '备份规则';
+}
+/* 从服务器已留存的备份恢复：先下载再走现有的上传恢复接口，零后端改动 */
+async function restoreFromHistory() {
+  const name = v('restoreSel').value;
+  if (!name) { toast('暂无可用的备份记录', false); return; }
+  const fn = decodeURIComponent(name);
+  if (!(await confirmAction('确定用「' + fn + '」恢复平台数据？当前配置会先自动留一份备份。'))) return;
+  try {
+    const resp = await fetch('/api/autobackup/file?name=' + name);
+    if (!resp.ok) throw new Error('读取备份失败 HTTP ' + resp.status);
+    const blob = await resp.blob();
+    const fd = new FormData();
+    fd.append('file', new File([blob], fn, { type: 'application/zip' }));
+    const r = await fetch('/api/settings/restore', { method: 'POST', body: fd });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || (j && j.code !== 0)) throw new Error((j && j.msg) || ('HTTP ' + r.status));
+    toast('已从备份恢复：' + (j.data.restored || []).join('、') + '（密码需重启服务生效）');
+    load();
+  } catch (e) {
+    toast('恢复失败：' + e.message, false);
+  }
+}
+async function saveAutoBackup() {
+  const payload = {
+    enabled: v('abEnable').checked,
+    freq: v('abFreq').value,
+    dow: parseInt(v('abDow').value, 10) || 1,
+    hour: Math.max(0, Math.min(23, parseInt(v('abHour').value, 10) || 0)),
+    minute: Math.max(0, Math.min(59, parseInt(v('abMin').value, 10) || 0)),
+    retention: Math.max(1, Math.min(60, parseInt(v('abKeep').value, 10) || 7)),
+  };
+  try {
+    await API.put('/api/autobackup', payload);
+    toast('自动备份设置已保存');
+    loadAutoBackup();
+  } catch (e) { toast(e.message, false); }
+}
+async function runAutoBackup() {
+  try {
+    const d = await API.post('/api/autobackup/run', {});
+    toast('已触发一次备份：' + (d.name || ''));
+    loadAutoBackup();
+  } catch (e) { toast(e.message, false); }
+}
+async function dlAutoBackup(name) {
+  try {
+    const resp = await fetch('/api/autobackup/file?name=' + name);
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const blob = await resp.blob();
+    const fn = decodeURIComponent(name);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = fn;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (e) { toast('下载失败：' + e.message, false); }
+}
+async function delAutoBackup(name) {
+  if (!await confirmAction('确定删除这份自动备份？')) return;
+  try {
+    await API.del('/api/autobackup/file?name=' + name);
+    toast('已删除');
+    loadAutoBackup();
+  } catch (e) { toast(e.message, false); }
+}
+
+/* ===== 审计日志（合并进「日志」分区） ===== */
+let AUDIT_PAGE = 1, AUDIT_TOTAL = 0, AUDIT_SIZE = 20;
+const escA = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function auditReload() { AUDIT_PAGE = 1; loadAudit(); }
+function auditQuery() {
+  const kw = v('kw').value.trim();
+  const result = v('fResult').value;
+  AUDIT_SIZE = +v('fSize').value || 20;
+  const q = new URLSearchParams({ page: AUDIT_PAGE, size: AUDIT_SIZE });
+  if (kw) q.set('keyword', kw);
+  if (result) q.set('result', result);
+  return q.toString();
+}
+async function loadAudit() {
+  try {
+    const res = await API.get('/api/audit?' + auditQuery()) || { items: [], total: 0 };
+    const rows = res.items || [];
+    AUDIT_TOTAL = res.total || 0;
+    v('auditRows').innerHTML = rows.map(a => `
+      <tr>
+        <td class="mono muted">${(a.time || '').slice(0, 19).replace('T', ' ')}</td>
+        <td>${escA(a.action)}</td>
+        <td class="mono muted" style="overflow:hidden;text-overflow:ellipsis" title="${escA(a.target)}">${escA(a.target) || '—'}</td>
+        <td class="col-c">${a.result === '成功' ? '<span class="txt-ok">成功</span>' : '<span class="txt-bad">失败</span>'}</td>
+        <td class="mono muted">${escA((a.ip || '').replace(/:\d+$/, '')) || '—'}</td>
+        <td class="mono muted" style="overflow:hidden;text-overflow:ellipsis" title="${escA(a.detail)}">${escA(a.detail) || '—'}</td>
+      </tr>`).join('') || '<tr><td colspan="6" class="empty">没有匹配的日志</td></tr>';
+    renderAuditPager();
+  } catch (e) {
+    toast('审计日志加载失败：' + e.message, false);
+  }
+}
+function renderAuditPager() {
+  const el = v('auditPager');
+  const pages = Math.max(1, Math.ceil(AUDIT_TOTAL / AUDIT_SIZE));
+  if (AUDIT_PAGE > pages) { AUDIT_PAGE = pages; return loadAudit(); }
+  if (AUDIT_TOTAL <= AUDIT_SIZE) {
+    el.innerHTML = `<span class="total">共 ${AUDIT_TOTAL} 条</span>`;
+    return;
+  }
+  let h = `<span class="total">共 ${AUDIT_TOTAL} 条</span>`;
+  h += `<button class="page-btn" ${AUDIT_PAGE <= 1 ? 'disabled' : ''} onclick="goAudit(${AUDIT_PAGE - 1})">上一页</button>`;
+  const start = Math.max(1, AUDIT_PAGE - 2), end = Math.min(pages, AUDIT_PAGE + 2);
+  if (start > 1) h += `<button class="page-btn" onclick="goAudit(1)">1</button>`;
+  if (start > 2) h += '<span class="pager-gap">…</span>';
+  for (let i = start; i <= end; i++) h += `<button class="page-btn ${i === AUDIT_PAGE ? 'active' : ''}" onclick="goAudit(${i})">${i}</button>`;
+  if (end < pages - 1) h += '<span class="pager-gap">…</span>';
+  if (end < pages) h += `<button class="page-btn" onclick="goAudit(${pages})">${pages}</button>`;
+  h += `<button class="page-btn" ${AUDIT_PAGE >= pages ? 'disabled' : ''} onclick="goAudit(${AUDIT_PAGE + 1})">下一页</button>`;
+  el.innerHTML = h;
+}
+function goAudit(p) {
+  AUDIT_PAGE = p;
+  loadAudit();
+  const panel = document.querySelector('.settings-panel[data-panel="audit"]');
+  if (panel) panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+/* ===== 运行环境：PVE 主机全量只读信息 ===== */
+const EGB = 1024 * 1024 * 1024;
+const eNum = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
+const eSet = (id, t) => { const el = v(id); if (el) el.textContent = (t === '' || t === null || t === undefined) ? '—' : t; };
+const eTone = (id, cls) => { const el = v(id); if (el) { el.classList.remove('txt-ok', 'txt-bad', 'txt-warn', 'muted'); if (cls) el.classList.add(cls); } };
+function eSize(b) { b = eNum(b); if (b <= 0) return '—'; const g = b / EGB; return (g >= 100 ? g.toFixed(0) : g.toFixed(1)) + ' GB'; }
+function eUsage(u, t) { t = eNum(t); return t > 0 ? (eNum(u) / t * 100).toFixed(1) + '%' : '—'; }
+function eDur(s) {
+  s = Math.floor(eNum(s)); if (s <= 0) return '—';
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  if (d > 0) return `${d} 天 ${h} 小时`;
+  if (h > 0) return `${h} 小时 ${m} 分`;
+  return Math.max(1, m) + ' 分钟';
+}
+const eTime = ts => eNum(ts) > 0 ? new Date(eNum(ts) * 1000).toLocaleString('zh-CN', { hour12: false }) : '—';
+
+async function loadEnv() {
+  try {
+    const d = await API.get('/api/env');
+    ENV_LOADED = true;
+    const st = d.status || {}, ci = st.cpuinfo || {}, mem = st.memory || {};
+    const rootfs = st.rootfs || {}, swap = st.swap || {}, ksm = st.ksm || {};
+    const bi = st['boot-info'] || {}, ck = st['current-kernel'] || {};
+    const ver = d.version || {}, tm = d.time || {}, dns = d.dns || {};
+    const cl = d.cluster || {};
+
+    /* 顶部概览 */
+    const online = d.nodeStatus === 'online';
+    eSet('eState', online ? '在线' : '离线');
+    eTone('eState', online ? 'txt-ok' : 'txt-bad');
+    eSet('eUptime', eDur(st.uptime || d.nodeUptime));
+    eSet('eCpu', (eNum(st.cpu) * 100).toFixed(1) + '%');
+    eSet('eMem', eUsage(mem.used, mem.total));
+    eSet('eRoot', eUsage(rootfs.used, rootfs.total));
+    const load = Array.isArray(st.loadavg) ? st.loadavg.map(x => eNum(x).toFixed(2)).join(' / ') : '';
+    eSet('eLoad', load || '—');
+    eSet('eIo', eNum(d.ioWait).toFixed(2) + ' %');
+    eSet('eUpd', d.updateCount > 0 ? d.updateCount + ' 个' : (d.updateCount === 0 ? '已是最新' : '—'));
+
+    /* 主机 */
+    eSet('eNode', d.node);
+    eSet('eNodeIp', cl.ip);
+    eSet('ePveVer', ver.version || st.pveversion);
+    eSet('eKernel', ck.release || st.kversion);
+    eSet('eBoot', bi.mode === 'efi' ? 'UEFI' : (bi.mode === 'legacy-bios' ? 'Legacy BIOS' : ''));
+    eSet('eSecure', bi.secureboot === 1 ? '已开启' : (bi.secureboot === 0 ? '未开启' : ''));
+    eSet('eArch', ck.machine);
+    eSet('eKsm', eNum(ksm.shared) > 0 ? eSize(ksm.shared) : '未启用');
+
+    /* 处理器与内存 */
+    eSet('eCpuModel', ci.model);
+    eSet('eCpuLayout', ci.cores ? `${eNum(ci.sockets)} 插槽 / ${eNum(ci.cores)} 核心 / ${eNum(ci.cpus)} 线程` : '');
+    eSet('eCpuMhz', eNum(ci.mhz) > 0 ? Math.round(eNum(ci.mhz)) + ' MHz' : '');
+    eSet('eHvm', String(ci.hvm) === '1' ? '支持' : (String(ci.hvm) === '0' ? '不支持' : ''));
+    eSet('eMemDetail', mem.total ? `${eSize(mem.total)} / ${eSize(mem.used)}` : '');
+    eSet('eSwap', eNum(swap.total) > 0 ? `${eSize(swap.total)} / ${eSize(swap.used)}` : '未启用');
+    eSet('eRootDetail', rootfs.total ? `${eSize(rootfs.total)} / ${eSize(rootfs.used)}` : '');
+    eSet('eKsm2', eNum(ksm.shared) > 0 ? eSize(ksm.shared) : '未启用');
+
+    /* 时间与 DNS */
+    eSet('eTz', tm.timezone);
+    eSet('eNow', eTime(tm.localtime));
+    eSet('eDns', [dns.dns1, dns.dns2, dns.dns3].filter(Boolean).join(' , '));
+    eSet('eSearch', dns.search);
+
+    /* 网络接口（后端 ifaces 为结构化对象；旧版仅 network 字符串时降级展示）
+       已启用的排前面，未插线/未配置的口朝后排，避免一屏都是「—」 */
+    const ifs = (d.ifaces || []).slice().sort((a, b) =>
+      (b.active ? 1 : 0) - (a.active ? 1 : 0) || String(a.iface).localeCompare(String(b.iface)));
+    v('eNet').innerHTML = ifs.length
+      ? ifs.map(n => `<tr>
+          <td class="mono">${escA(n.iface)}</td>
+          <td class="muted">${escA(n.type)}</td>
+          <td class="mono">${escA(n.cidr) || '<span class="muted">—</span>'}</td>
+          <td class="mono">${escA(n.gw) || '<span class="muted">—</span>'}</td>
+          <td>${n.active ? '<span class="txt-ok">已启用</span>' : '<span class="muted">已停用</span>'}</td>
+        </tr>`).join('')
+      : ((d.network || []).length
+        ? d.network.map(s => `<tr><td colspan="5" class="muted">${escA(s)}</td></tr>`).join('')
+        : '<tr><td colspan="5" class="empty">没有读取到网络接口</td></tr>');
+
+    /* 存储池 */
+    const stores = d.storage || [];
+    v('eStorage').innerHTML = stores.length ? stores.map(s => {
+      const pct = eNum(s.maxdisk) > 0 ? eNum(s.disk) / eNum(s.maxdisk) * 100 : 0;
+      const color = pct >= 90 ? 'red' : (pct >= 75 ? 'orange' : 'blue');
+      const on = s.active === 1;
+      return `<tr>
+        <td class="mono">${escA(s.storage)}</td>
+        <td>${escA(s.type)}</td>
+        <td class="muted">${escA((s.content || '').split(',').filter(Boolean).join(' / '))}</td>
+        <td class="r mono">${eSize(s.disk)} / ${eSize(s.maxdisk)}</td>
+        <td>${pct > 0 ? `<div class="progress-row"><div class="progress"><i class="${color}" style="width:${pct.toFixed(1)}%"></i></div><span class="pct">${pct.toFixed(1)}%</span></div>` : '<span class="muted">—</span>'}</td>
+        <td>${on ? '<span class="txt-ok">已启用</span>' : (s.enabled === 1 ? '<span class="txt-bad">未挂载</span>' : '<span class="muted">已停用</span>')}</td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="6" class="empty">没有存储池</td></tr>';
+
+    /* 物理磁盘 */
+    const disks = d.disks || [];
+    v('eDisks').innerHTML = disks.length ? disks.map(k => {
+      const h = String(k.health || '').toUpperCase();
+      const health = h ? (h === 'PASSED' || h === 'OK' || h === 'UNKNOWN'
+        ? `<span class="${h === 'UNKNOWN' ? 'muted' : 'txt-ok'}">${escA(h === 'PASSED' || h === 'OK' ? '正常' : '未知')}</span>`
+        : `<span class="txt-bad">${escA(h)}</span>`) : '<span class="muted">—</span>';
+      const tp = String(k.type || '').toLowerCase();
+      const typ = tp === 'ssd' ? 'SSD' : (tp === 'hdd' ? 'HDD' : '');
+      const wear = String(k.wearout || '');
+      return `<tr>
+        <td class="mono">${escA(k.devpath)}</td>
+        <td>${escA(k.model) || '<span class="muted">—</span>'}</td>
+        <td>${typ || '<span class="muted">—</span>'}</td>
+        <td class="r mono">${eSize(k.size)}</td>
+        <td>${health}</td>
+        <td class="mono">${wear && wear !== 'N/A' ? escA(wear) : '<span class="muted">—</span>'}</td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="6" class="empty">没有物理磁盘信息</td></tr>';
+
+    /* 面板连接 */
+    const p = d.panel || {};
+    eSet('vListen', p.listen);
+    eSet('vAdmin', p.username);
+    eSet('vMode', p.mode);
+  } catch (e) {
+    toast('运行环境读取失败：' + e.message, false);
+  }
+}
+
+switchTab(new URL(location.href).searchParams.get('tab') || 'site');
+load();
+</script>
+</body>
+</html>

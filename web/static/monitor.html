@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>健康监测 - 维立方 PVE 管理面板</title>
+<link rel="stylesheet" href="style.css?v=20261110q">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<div class="navbar" id="navbar"></div>
+<div class="page">
+  <div class="breadcrumb-bar crumb-bar-flex" style="margin-bottom:16px">
+    <div class="breadcrumb">
+      <span class="breadcrumb-label"><i class="fa-solid fa-heart-pulse"></i> 健康监测</span>
+    </div>
+    <div class="crumb-actions">
+      <div class="seg" id="rangeSeg">
+        <button type="button" data-range="1h" class="active">1 小时</button>
+        <button type="button" data-range="24h">24 小时</button>
+        <button type="button" data-range="7d">7 天</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 四项核心指标仪表 -->
+  <div class="gauge-grid" id="gaugeGrid">
+    <div class="gauge-card"><div class="g-title">CPU 使用率</div><div class="g-val" id="gCpu">—</div><div class="g-bar"><i id="gCpuBar"></i></div></div>
+    <div class="gauge-card"><div class="g-title">内存使用率</div><div class="g-val" id="gMem">—</div><div class="g-bar"><i id="gMemBar"></i></div></div>
+    <div class="gauge-card"><div class="g-title">交换分区</div><div class="g-val" id="gSwap">—</div><div class="g-bar"><i id="gSwapBar"></i></div></div>
+    <div class="gauge-card"><div class="g-title">根分区使用率</div><div class="g-val" id="gRoot">—</div><div class="g-bar"><i id="gRootBar"></i></div></div>
+  </div>
+
+  <!-- 趋势图：3×2 六张（CPU / 内存 / 网络 / 磁盘 I/O / 负载 / IO 压力） -->
+  <div class="monitor-charts">
+    <div class="card chart-card">
+      <div class="card-head"><h3>CPU 使用率趋势</h3><span class="head-extra" id="cpuRangeLbl">近 1 小时</span></div>
+      <div class="chart-box"><canvas class="chart" id="cpuChart"></canvas></div>
+    </div>
+    <div class="card chart-card">
+      <div class="card-head"><h3>内存使用率趋势</h3><span class="head-extra" id="memRangeLbl">近 1 小时</span></div>
+      <div class="chart-box"><canvas class="chart" id="memChart"></canvas></div>
+    </div>
+    <div class="card chart-card">
+      <div class="card-head"><h3>系统负载 Load Average</h3><span class="head-extra">1 分钟平均</span></div>
+      <div class="chart-box"><canvas class="chart" id="loadChart"></canvas></div>
+    </div>
+    <div class="card chart-card">
+      <div class="card-head"><h3>网络吞吐</h3><span class="head-extra">入 / 出（MB/s）</span></div>
+      <div class="chart-box"><canvas class="chart" id="netChart"></canvas></div>
+    </div>
+    <div class="card chart-card">
+      <div class="card-head"><h3 title="由同一时间窗内所有运行中虚拟机的读写速率合计而来（PVE 节点 RRD 不记录磁盘吞吐）">磁盘 I/O</h3><span class="head-extra">读 / 写（MB/s，各虚机合计）</span></div>
+      <div class="chart-box"><canvas class="chart" id="ioChart"></canvas></div>
+    </div>
+    <div class="card chart-card">
+      <div class="card-head"><h3 title="some：至少一个任务因等待磁盘 IO 被阻塞的时间占比；full：所有可运行任务都被 IO 卡住的时间占比">IO 压力 Pressure Stall</h3><span class="head-extra">some / full（%）</span></div>
+      <div class="chart-box"><canvas class="chart" id="psiChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- 磁盘健康 -->
+  <div class="card table-card" style="padding:0">
+    <div class="card-head"><h3>磁盘健康</h3><span class="head-extra" id="diskCount"></span></div>
+    <table class="vm-table">
+      <thead><tr>
+        <th class="col-c">磁盘</th><th class="col-c">型号</th><th class="col-c">类型</th>
+        <th class="col-c">健康</th><th class="col-c">磨损</th><th class="col-c">已用</th>
+      </tr></thead>
+      <tbody id="diskRows"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </div>
+
+  <!-- 虚拟机占用 TOP -->
+  <div class="card table-card" style="padding:0">
+    <div class="card-head"><h3>虚拟机资源占用 TOP5</h3><span class="head-extra" id="vmCount"></span></div>
+    <table class="vm-table">
+      <thead><tr>
+        <th style="width:80px">ID</th><th>虚拟机名称</th>
+        <th class="col-c">状态</th><th class="col-c">归属节点</th><th class="col-c">配置</th><th class="col-c">磁盘(GB)</th>
+        <th class="col-c">CPU 使用率</th><th class="col-c">内存使用率</th>
+      </tr></thead>
+      <tbody id="vmTopRows"><tr><td colspan="8" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+<footer>维立方 PVE 管理面板 · PveKube</footer>
+
+<script src="api.js?v=20261110q"></script>
+<script src="app.js?v=20261110q"></script>
+<script src="monitor.js?v=20261110q"></script>
+</body>
+</html>

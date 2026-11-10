@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>虚拟机详情 - 维立方 PVE 管理面板</title>
+<link rel="stylesheet" href="style.css?v=20261110q">
+<style>
+/* ===== 详情双栏信息卡（数值对齐 VirtKube vm-detail.css） ===== */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.info-card{background:#fff;border-radius:4px;border:1px solid var(--border);padding:18px}
+.info-card h3{font-size:0.88rem;font-weight:600;color:#334155;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #f3f4f6;display:flex;align-items:center;gap:6px}
+.info-card h3 i{color:var(--primary);font-size:0.88rem}
+/* 键值行：字号/字重/颜色/间距全部抄 VirtKube .kv-row / .kv-label / .kv-value（无 gap，space-between 布局） */
+.info-card .kv{padding:9px 0;border-bottom:1px solid #f9fafb;align-items:flex-start;font-size:0.85rem;gap:0}
+.info-card .kv .k{color:#64748b;flex-shrink:0;min-width:80px}
+.info-card .kv .v{color:#64748b;font-weight:400;text-align:right;flex:1;line-height:1.5;word-break:break-all;font-family:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+/* 等宽值（VMID / SCSI 控制器 / 显示设备）：全局 .mono 是 .94em，会比同行的普通值小一号
+   （virtio-scsi-single 看起来发虚），这里拉平到与 .kv .v 相同字号，只保留等宽字形 */
+.info-card .kv .v.mono{font-size:.85rem}
+/* 值列里的 .tag（如「未启用Agent」）在详情卡里不做胶囊：去掉内边距与圆角、字号拉平到
+   与同行值一致（.tag 默认 11.5px 是表格规格）。只保留本身的字色，不加任何底色/特效。 */
+.info-card .kv .v .tag{padding:0;border-radius:0;font-size:.85rem;line-height:1.5}
+/* 两栏行高补偿：左侧「CPU 使用率 / 内存使用率」带进度条，各比普通行高 8px，
+   右侧没有对应行，导致「配置信息」末行比「基本信息」末行高 16px。给右侧「网卡 / 光驱」
+   各补 8px，两张卡最后一行就落在同一水平线上（数值由 1600 宽实测得出，改行高需同步）。 */
+.info-card .kv.kv-pad{padding-top:17px}
+/* CPU / 内存使用率进度条（VirtKube .kv-meter 同款） */
+.kv-meter{height:5px;border-radius:4px;background:#e5e7eb;overflow:hidden;margin-top:4px;width:22%;margin-left:auto}
+.kv-meter-fill{height:100%;border-radius:4px;background:linear-gradient(90deg,#34d399,#10b981);transition:width .4s}
+.kv-meter-fill.warn{background:linear-gradient(90deg,#f59e0b,#fbbf24)}
+.kv-meter-fill.danger{background:linear-gradient(90deg,#ef4444,#f87171)}
+
+/* ===== 监控页（对齐 VirtKube vm-monitor） ===== */
+.mon-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.mon-title{font-size:14.5px;font-weight:600;color:#334155;display:inline-flex;align-items:center;gap:7px}
+.mon-title i{color:var(--primary)}
+.mon-ranges{display:flex;align-items:center;gap:6px}
+.mon-range{padding:5px 12px;border:1px solid var(--border);background:#fff;border-radius:4px;font-size:12.5px;color:#64748b;cursor:pointer;transition:.15s;font-family:inherit}
+.mon-range:hover{border-color:var(--primary);color:var(--primary)}
+.mon-range.active{background:var(--primary);border-color:var(--primary);color:#fff}
+.mon-refresh{width:32px;height:29px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);background:#fff;border-radius:4px;color:#64748b;cursor:pointer;font-family:inherit;font-size:13px}
+.mon-refresh:hover{border-color:var(--primary);color:var(--primary)}
+.mon-refresh.spin{color:var(--primary)}
+.mon-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.mon-card{border:1px solid var(--border);border-radius:4px;padding:13px 15px;background:#fff}
+.mon-card-label{font-size:0.78rem;color:#64748b;display:flex;align-items:center;gap:6px;margin-bottom:7px}
+.mon-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.mon-card-value{font-size:1.42rem;font-weight:600;color:#1f2937;line-height:1.15;font-family:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+.mon-card-unit{font-size:0.72rem;font-weight:400;color:#94a3b8;margin-left:3px}
+.mon-card-sub{font-size:0.72rem;color:#94a3b8;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mon-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mon-chart-card{border:1px solid var(--border);border-radius:4px;padding:13px 15px 8px;background:#fff}
+.mon-chart-title{font-size:0.82rem;font-weight:500;color:#475569;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mon-unit{font-size:11.5px;font-weight:400;color:#94a3b8}
+@media (max-width:1200px){.mon-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.mon-grid{grid-template-columns:1fr}.two-col{grid-template-columns:1fr}}
+
+/* ===== 操作按钮：完全照抄 VirtKube vm-detail.css 的 .btn-sm ===== */
+.btn-sm{padding:6px 14px;border-radius:4px;font-size:0.82rem;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:#fff;color:#374151;transition:.15s;font-family:inherit}
+.btn-sm:hover{border-color:var(--primary);color:var(--primary)}
+.btn-sm.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn-sm.primary:hover{background:var(--primary-dark);color:#fff}
+.btn-sm.danger{border-color:#fecaca;background:#fef2f2;color:#dc2626}
+.btn-sm.danger:hover{background:#fee2e2}
+.btn-sm.success{border-color:#bbf7d0;background:#f0fdf4;color:#16a34a}
+.btn-sm.success:hover{background:#dcfce7}
+.btn-sm:disabled{opacity:.5;cursor:not-allowed;background:#f1f5f9 !important;color:#94a3b8 !important;border-color:#e2e8f0 !important}
+
+/* ===== 硬件配置表单：输入框自适应列宽、按钮靠右对齐，保证两列整齐 ===== */
+.form-row{display:flex;gap:8px;align-items:center}
+.form-row input,.form-row select{flex:1;min-width:0;width:100%}
+.form-row .btn,.form-row button{flex:0 0 auto}
+
+/* ===== 启动顺序弹层（对齐 KVM bootOrderModal 的列表：序号圆点 + 类型 + 设备 + 上移/下移/移除） ===== */
+.boot-list{display:flex;flex-direction:column;gap:6px;margin:12px 0}
+.boot-item{display:flex;align-items:center;gap:10px;padding:9px 12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:4px}
+.boot-no{width:22px;height:22px;border-radius:50%;background:var(--primary);color:#fff;font-size:11.5px;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.boot-main{flex:1;min-width:0}
+.boot-name{font-weight:600;font-size:12.8px;color:#334155}
+.boot-dev{font-size:11.4px;color:#64748b;margin-top:2px;word-break:break-all}
+.boot-btn{width:26px;height:26px;border-radius:4px;border:1px solid var(--border);background:#fff;color:#475569;cursor:pointer;font-size:11px;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.boot-btn:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+.boot-btn:disabled{opacity:.35;cursor:not-allowed}
+.boot-btn.del{color:#dc2626}
+.boot-add{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+.boot-add button{padding:4px 10px;border:1px dashed #cbd5e1;background:transparent;border-radius:4px;font-size:12px;color:#64748b;cursor:pointer;font-family:inherit}
+.boot-add button:hover{border-color:var(--primary);color:var(--primary)}
+.boot-tip{font-size:11.4px;color:#94a3b8;line-height:1.65;margin-top:10px}
+</style>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<div class="navbar" id="navbar"></div>
+<div class="page">
+  <!-- 悬浮面包屑白卡（VirtKube 式：只有层级与名称，不放状态徽标/节点摘要） -->
+  <div class="breadcrumb-bar">
+    <div class="breadcrumb">
+      <span class="breadcrumb-label"><i class="fa-solid fa-server"></i> 主机详情</span>
+      <i class="fa-solid fa-chevron-right"></i>
+      <span class="current" id="vmTitle">加载中…</span>
+    </div>
+  </div>
+
+  <!-- 操作按钮行：VirtKube 中是独立一行（不进面包屑），与上下白条 0 间距 -->
+  <div class="topbar">
+    <div class="actions-row">
+      <button class="btn-sm success" id="btnStart" onclick="power('start')"><i class="fa-solid fa-play"></i>启动</button>
+      <button class="btn-sm" id="btnStop" onclick="power('stop')"><i class="fa-solid fa-stop"></i>关机</button>
+      <button class="btn-sm" id="btnReboot" onclick="power('reboot')"><i class="fa-solid fa-rotate-right"></i>重启</button>
+      <button class="btn-sm primary" onclick="gotoConsole()">控制台</button>
+    </div>
+  </div>
+
+  <!-- Tab 条：只保留 PVE 后端真实具备的能力，不硬抄 VirtKube 的安全组/模板/网络/日志页 -->
+  <div class="tabbar">
+    <div class="tabbar-inner" id="tabs">
+      <div class="tab-item active" data-tab="detail">详情</div>
+      <div class="tab-item" data-tab="monitor">监控</div>
+      <div class="tab-item" data-tab="cloudinit">Cloud-Init</div>
+      <div class="tab-item" data-tab="snapshot">快照</div>
+      <div class="tab-item" data-tab="backup">备份</div>
+      <div class="tab-item" data-tab="migrate">迁移</div>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <div class="main-content">
+      <!-- 详情：VirtKube 同款外框（一张白卡包住「基本信息 + 配置信息」两栏） -->
+      <div id="detail" class="card" style="margin-bottom:0">
+    <div class="two-col">
+      <div class="info-card">
+        <h3><i class="fa-solid fa-circle-info"></i> 基本信息</h3>
+        <div class="kv-grid" style="grid-template-columns:1fr" id="baseInfo"><div class="kv"><span class="k">加载中…</span></div></div>
+      </div>
+      <div class="info-card">
+        <h3><i class="fa-solid fa-gear"></i> 配置信息</h3>
+        <div class="kv-grid" style="grid-template-columns:1fr" id="configInfo"><div class="kv"><span class="k">加载中…</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 监控：时间范围 + 当前值卡 + 2×3 六张图表（右侧有信息栏，故用两列三行） -->
+  <div id="monitor" class="card" style="display:none">
+    <div class="mon-head">
+      <span class="mon-title"><i class="fa-solid fa-chart-line"></i> 性能监控</span>
+      <div class="mon-ranges" id="monRanges">
+        <button class="mon-range active" data-tf="hour">1 小时</button>
+        <button class="mon-range" data-tf="day">24 小时</button>
+        <button class="mon-range" data-tf="week">7 天</button>
+        <button class="mon-range" data-tf="month">30 天</button>
+        <button class="mon-refresh" id="monRefresh" title="刷新" onclick="loadMonitor()"><i class="fa-solid fa-rotate-right"></i></button>
+      </div>
+    </div>
+    <div class="mon-cards">
+      <div class="mon-card"><div class="mon-card-label"><i class="mon-dot" style="background:#2f7bf0"></i>CPU 使用率</div>
+        <div class="mon-card-value" id="curCpu">—<span class="mon-card-unit">%</span></div>
+        <div class="mon-card-sub" id="curCpuSub">—</div></div>
+      <div class="mon-card"><div class="mon-card-label"><i class="mon-dot" style="background:#8b5cf6"></i>内存使用</div>
+        <div class="mon-card-value" id="curMem">—</div>
+        <div class="mon-card-sub" id="curMemSub">—</div></div>
+      <div class="mon-card"><div class="mon-card-label"><i class="mon-dot" style="background:#10b981"></i>磁盘 IO</div>
+        <div class="mon-card-value" id="curIo">—</div>
+        <div class="mon-card-sub" id="curIoSub">—</div></div>
+      <div class="mon-card"><div class="mon-card-label"><i class="mon-dot" style="background:#f59e0b"></i>网络流量</div>
+        <div class="mon-card-value" id="curNet">—</div>
+        <div class="mon-card-sub" id="curNetSub">—</div></div>
+    </div>
+    <div class="mon-grid">
+      <div class="mon-chart-card"><div class="mon-chart-title">CPU 使用率<span class="mon-unit">%</span></div>
+        <canvas class="chart" id="cpuChart" style="height:200px"></canvas></div>
+      <div class="mon-chart-card"><div class="mon-chart-title">内存使用<span class="mon-unit">%</span></div>
+        <canvas class="chart" id="memChart" style="height:200px"></canvas></div>
+      <div class="mon-chart-card"><div class="mon-chart-title">磁盘 IO<span class="mon-unit">字节/秒</span></div>
+        <canvas class="chart" id="ioChart" style="height:200px"></canvas>
+        <div class="legend"><span><i style="background:#2f7bf0"></i>读取</span><span><i style="background:#10b981"></i>写入</span></div></div>
+      <div class="mon-chart-card"><div class="mon-chart-title">网络流量<span class="mon-unit">字节/秒</span></div>
+        <canvas class="chart" id="netChart" style="height:200px"></canvas>
+        <div class="legend"><span><i style="background:#2f7bf0"></i>入</span><span><i style="background:#10b981"></i>出</span></div></div>
+      <div class="mon-chart-card"><div class="mon-chart-title">内存占用<span class="mon-unit">GB</span></div>
+        <canvas class="chart" id="memSizeChart" style="height:200px"></canvas>
+        <div class="legend"><span><i style="background:#8b5cf6"></i>客户机已用</span><span><i style="background:#94a3b8"></i>宿主机分配</span></div></div>
+      <div class="mon-chart-card"><div class="mon-chart-title" title="some：至少一个任务因等待磁盘 IO 被阻塞的时间占比；full：所有可运行任务都被 IO 卡住的时间占比">IO 压力 Pressure Stall<span class="mon-unit">%</span></div>
+        <canvas class="chart" id="psiChart" style="height:200px"></canvas>
+        <div class="legend"><span><i style="background:#f59e0b"></i>some</span><span><i style="background:#ef4444"></i>full</span></div></div>
+    </div>
+  </div>
+
+  <!-- 编辑配置：KVM 同款居中弹层（字段纵向排列，改完一次保存） -->
+  <div class="modal-overlay" id="editModal" onclick="if(event.target===this)closeEdit()">
+    <div class="modal-box">
+      <h3><i class="fa-solid fa-sliders"></i> 编辑配置</h3>
+      <p class="modal-sub">虚拟机：<b id="editVmName">—</b></p>
+      <div class="banner blue"><i class="fa-solid fa-circle-info"></i> CPU / 内存支持在线热修改；开机自启、Guest Agent、标签、名称修改后对新启动或下次配置同步生效。</div>
+      <div class="edit-field"><label>CPU 核心数</label>
+        <input id="hwCores" type="number" min="1" max="64"></div>
+      <div class="edit-field"><label>内存（GB）</label>
+        <input id="hwMem" type="number" min="0.5" step="0.5" placeholder="如 4"></div>
+      <div class="edit-field"><label>开机自启</label>
+        <select id="hwOnboot"><option value="1">开启</option><option value="">关闭</option></select></div>
+      <div class="edit-field"><label>Guest Agent</label>
+        <select id="hwAgent"><option value="1">开启</option><option value="">关闭</option></select>
+        <span class="hint">开启后需在虚拟机内安装 qemu-guest-agent 并重启虚拟机，IP / 系统信息才会显示</span></div>
+      <div class="edit-field"><label>标签（仅支持英文/数字，逗号分隔）</label>
+        <input id="hwTags" placeholder="app,prod"></div>
+      <div class="edit-field"><label>虚拟机名称</label>
+        <input id="hwName"></div>
+      <div class="modal-actions">
+        <button class="btn-sm" onclick="closeEdit()">取消</button>
+        <button class="btn-sm primary" onclick="saveEdit()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 挂载光盘：对齐 KVM「挂载 ISO / 弹出光盘」，一台机就一个光驱槽位，选中即挂、选「弹出」即卸 -->
+  <div class="modal-overlay" id="cdromModal" onclick="if(event.target===this)closeCdrom()">
+    <div class="modal-box">
+      <h3><i class="fa-solid fa-compact-disc"></i> 挂载光盘</h3>
+      <p class="modal-sub">虚拟机：<b id="cdVmName">—</b></p>
+      <div class="edit-field"><label>光驱（<span id="cdDevName">ide2</span>）</label>
+        <select id="cdSelect"><option value="none">读取中…</option></select>
+        <span class="hint" id="cdHint">—</span>
+      </div>
+      <div class="banner blue" id="cdRunTip" style="display:none"><i class="fa-solid fa-circle-info"></i> 虚拟机运行中：换盘后需重启才会从新介质引导，开机状态下客户机也看不到新光盘。</div>
+      <div class="modal-actions">
+        <button class="btn-sm" onclick="closeCdrom()">取消</button>
+        <button class="btn-sm primary" id="cdSaveBtn" onclick="saveCdrom()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 启动顺序：PVE 存成 boot=order=ide2;scsi0，这里按设备列出，上下箭头调整为实际引导先后 -->
+  <div class="modal-overlay" id="bootModal" onclick="if(event.target===this)closeBoot()">
+    <div class="modal-box" style="max-width:520px">
+      <h3><i class="fa-solid fa-arrow-down-1-9"></i> 启动顺序</h3>
+      <p class="modal-sub">虚拟机：<b id="bootVmName">—</b></p>
+      <div class="banner blue" id="bootRunTip" style="display:none"><i class="fa-solid fa-circle-info"></i> 虚拟机运行中，修改将在重启后生效。</div>
+      <div class="boot-list" id="bootList"><div class="boot-tip">读取中…</div></div>
+      <div class="boot-add" id="bootAdd"></div>
+      <div class="boot-tip">按 BIOS 识别顺序逐项尝试：装系统时把「光驱」放第一位，装完再拖回「硬盘」并把光盘弹出。<br>最多 4 个引导设备。</div>
+      <div class="modal-actions">
+        <button class="btn-sm" onclick="closeBoot()">取消</button>
+        <button class="btn-sm primary" onclick="saveBoot()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud-Init：字段铺满整宽（通屏），不锁 900px -->
+  <div id="cloudinit" class="card" style="display:none">
+    <div class="panel-title"><i class="fa-solid fa-cloud"></i> Cloud-Init 初始化配置</div>
+    <div class="banner blue" id="ciBanner"><i class="fa-solid fa-circle-info"></i> 需要虚拟机挂载了 cloud-init 磁盘（通常是创建时勾选/系统类型为 Cloud-init）才生效；改完下次开机由 cloud-init 读取。</div>
+    <div class="form-grid">
+      <div class="form-item"><label>默认用户（ciuser）</label><input id="ciUser" placeholder="如 ubuntu"></div>
+      <div class="form-item"><label>默认密码（cipassword）</label>
+        <div class="form-row"><input id="ciPass" type="text" placeholder="留空不修改"><button class="btn sm primary bar-btn" onclick="saveCI({cipassword:document.getElementById('ciPass').value})">应用</button></div>
+        <span class="hint">明文下发到虚拟机，建议改用 SSH 公钥</span></div>
+      <div class="form-item"><label>IP 配置（ipconfig0）</label>
+        <div class="form-row"><input id="ciIp" placeholder="ip=10.0.0.50/24,gw=10.0.0.1 或 ip=dhcp"><button class="btn sm primary bar-btn" onclick="saveCI({ipconfig0:document.getElementById('ciIp').value})">应用</button></div></div>
+      <div class="form-item"><label>DNS 服务器（nameserver）</label>
+        <div class="form-row"><input id="ciDns" placeholder="如 114.114.114.114 223.5.5.5"><button class="btn sm primary bar-btn" onclick="saveCI({nameserver:document.getElementById('ciDns').value})">应用</button></div></div>
+      <div class="form-item"><label>搜索域（searchdomain）</label>
+        <div class="form-row"><input id="ciDomain" placeholder="如 local.lan"><button class="btn sm primary bar-btn" onclick="saveCI({searchdomain:document.getElementById('ciDomain').value})">应用</button></div></div>
+    </div>
+    <div class="form-item" style="margin-top:14px"><label>SSH 公钥（每行一个）</label>
+      <textarea id="ciKeys" rows="4" class="ci-keys"></textarea>
+      <div class="actions" style="margin-top:8px"><button class="btn sm primary bar-btn" onclick="saveCI({sshkeys:document.getElementById('ciKeys').value})"><i class="fa-solid fa-check"></i> 应用公钥</button></div>
+    </div>
+  </div>
+
+  <!-- 快照 -->
+  <div id="snapshot" class="card" style="display:none">
+    <div class="panel-title"><i class="fa-solid fa-camera"></i> 快照管理
+      <div class="actions" style="margin-left:auto">
+        <input type="text" id="snapName" placeholder="快照名（留空自动时间戳）" style="border:1px solid var(--border);border-radius:4px;padding:6px 10px;font-family:inherit">
+        <input type="text" id="snapDesc" placeholder="备注" style="border:1px solid var(--border);border-radius:4px;padding:6px 10px;font-family:inherit;width:180px">
+        <label style="font-size:12.5px;color:var(--text-2)"><input type="checkbox" id="snapRam"> 含内存</label>
+        <button class="btn sm primary bar-btn" onclick="createSnapshot()"><i class="fa-solid fa-plus"></i> 拍摄快照</button>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th style="width:32%">快照名</th><th style="width:16%">备注</th><th style="width:20%">创建时间</th><th style="width:14%">内存快照</th><th style="width:18%">操作</th></tr></thead>
+      <tbody id="snapRows"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+    </table>
+    <div class="hint" style="margin-top:10px">回滚要求虚拟机处于关机状态（运行中的虚拟机 PVE 会拒绝），回滚将丢失当前状态，请谨慎操作</div>
+  </div>
+
+  <!-- 备份 -->
+  <div id="backup" class="card" style="display:none">
+    <div class="panel-title"><i class="fa-solid fa-box-archive"></i> 备份</div>
+    <div class="form-row" style="flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px">
+      <select id="bkStore" style="border:1px solid var(--border);border-radius:4px;padding:7px 10px;font-size:12.8px;font-family:inherit;background:#fff;outline:none"></select>
+      <select id="bkMode" style="border:1px solid var(--border);border-radius:4px;padding:7px 10px;font-size:12.8px;font-family:inherit;background:#fff;outline:none">
+        <option value="snapshot">在线备份（snapshot，运行中可用）</option>
+        <option value="suspend">暂停后备份（suspend）</option>
+        <option value="stop">关机后备份（stop）</option>
+      </select>
+      <input id="bkNotes" placeholder="备注（可选）" style="border:1px solid var(--border);border-radius:4px;padding:7px 10px;font-size:12.8px;font-family:inherit;outline:none;width:200px">
+      <button class="btn sm primary bar-btn" id="btnBackup" onclick="doBackup()"><i class="fa-solid fa-hard-drive"></i> 立即备份</button>
+      <button class="btn sm bar-btn" onclick="renderBackups()"><i class="fa-solid fa-rotate-right"></i> 刷新列表</button>
+    </div>
+    <table>
+      <thead><tr><th style="width:42%">备份文件</th><th style="width:13%">存储</th><th style="width:12%">大小</th><th style="width:19%">创建时间</th><th style="width:14%">操作</th></tr></thead>
+      <tbody id="bkRows"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+    </table>
+    <div class="hint" style="margin-top:10px">备份使用 vzdump，默认 zstd 压缩。恢复 / 克隆为新虚拟机请使用 PVE 原生面板（面板内不提供一键恢复，避免误覆盖）。</div>
+  </div>
+
+  <!-- 迁移 -->
+  <div id="migrate" class="card" style="display:none">
+    <div class="panel-title"><i class="fa-solid fa-right-left"></i> 迁移虚拟机</div>
+    <div class="banner blue"><i class="fa-solid fa-circle-info"></i> 在线迁移：虚拟机保持运行切换节点。迁移前会执行预检（CPU 兼容性 / 存储可用性）。</div>
+    <table>
+      <thead><tr><th style="width:13%">目标节点</th><th style="width:12%">状态</th><th style="width:15%">IP 地址</th>
+        <th style="width:12%">PVE 版本</th><th style="width:10%">CPU</th>
+        <th style="width:10%">内存</th><th style="width:10%">预检</th>
+        <th style="width:18%">操作</th></tr></thead>
+      <tbody id="migRows"><tr><td colspan="8" class="empty">加载中…</td></tr></tbody>
+    </table>
+    <div id="migBlockers" class="hint" style="margin-top:10px;line-height:1.75"></div>
+  </div>
+    </div><!-- /main-content -->
+
+    <!-- 常用操作侧栏：VirtKube 同款纯文字菜单，无图标、无说明卡 -->
+    <aside class="sidebar">
+      <div class="side-card">
+        <div class="side-title">常用操作</div>
+        <div class="side-menu">
+          <a href="#" id="sideShutdown" onclick="sidePower('shutdown');return false;">软关机</a>
+          <a href="#" id="sideStop" onclick="sidePower('stop');return false;">断电关机</a>
+          <a href="#" onclick="openEdit();return false;">修改 CPU/内存</a>
+          <a href="#" onclick="openEdit();return false;">编辑配置</a>
+          <a href="#" onclick="openBootModal();return false;">启动顺序</a>
+          <a href="#" onclick="openCdromModal();return false;">挂载光盘</a>
+          <a href="#" id="sideEjectCd" onclick="sideEjectCd();return false;">弹出光盘</a>
+          <a href="#" onclick="gotoTab('cloudinit');return false;">Cloud-Init 配置</a>
+          <a href="#" onclick="gotoTab('backup');return false;">备份与恢复</a>
+          <a href="#" onclick="gotoTab('migrate');return false;">迁移虚拟机</a>
+          <a href="#" class="danger" onclick="deleteVM();return false;">删除虚拟机</a>
+        </div>
+      </div>
+    </aside>
+  </div><!-- /workspace -->
+</div>
+<footer>维立方 PVE 管理面板 · PveKube</footer>
+
+<script src="api.js?v=20261110q"></script>
+<script src="app.js?v=20261110q"></script>
+<script>
+const vmid = new URLSearchParams(location.search).get('vmid');
+let VM = null, CFG = {}, NODE = '', EX = null;
+let monTF = 'hour';
+
+(async () => {
+  try {
+    const d = await API.get('/api/vms/' + vmid);
+    VM = d.vm; CFG = d.config || {};
+    const v = VM; NODE = v.node;
+    document.title = `vm ${v.vmid} · ${v.name} - 维立方 PVE 管理面板`;
+    // 面包屑只放名称（VirtKube 同款）；状态、节点、运行时长都在「基本信息」卡里
+    document.getElementById('vmTitle').textContent = v.name || `vm-${v.vmid}`;
+    const running = v.status === 'running';
+    document.getElementById('btnStart').disabled = running;
+    document.getElementById('btnStop').disabled = !running;
+    document.getElementById('btnReboot').disabled = !running;
+    // 侧栏「软关机 / 断电关机」仅在运行时可用，关机态置灰
+    const ss = document.getElementById('sideShutdown'); if (ss) ss.classList.toggle('disabled', !running);
+    const st = document.getElementById('sideStop'); if (st) st.classList.toggle('disabled', !running);
+
+    // 编辑配置弹层初值（内存按 GB 填）
+    fillEdit();
+
+    // Guest Agent 附加信息
+    try {
+      const extras = await API.get('/api/vms/extras') || {};
+      EX = extras[v.vmid] || null;
+    } catch (e) { EX = null; }
+
+    renderDetail();
+
+    renderSnapshots();
+    renderBackups();
+    renderMigrate();
+    loadBackupStores();
+    fillCloudInit();
+
+    // 从列表页「更多」跳过来时直接落到对应位置：?tab=migrate / ?panel=edit / ?panel=boot
+    const q = new URLSearchParams(location.search);
+    const tab = q.get('tab');
+    if (tab && ['detail', 'monitor', 'cloudinit', 'snapshot', 'backup', 'migrate'].includes(tab)) gotoTab(tab);
+    const panel = q.get('panel');
+    if (panel === 'boot') openBootModal();
+    else if (panel === 'edit') openEdit();
+  } catch (e) {
+    document.getElementById('vmTitle').textContent = '加载失败：' + (e.message || e);
+  }
+})();
+
+/* ===== PVE 原始配置串 → 人话（只保留一行，不再挂小字）
+   磁盘 "Old_Disk_Raid10:vm-100-disk-0,size=80G" → 磁盘 "80 GB" / 存储 "Old_Disk_Raid10"
+   网卡 "virtio=BC:24:11:03:9A:CE,bridge=vmbr0" → "vmbr0" */
+function splitPveVal(raw) {
+  const parts = String(raw == null ? '' : raw).split(',');
+  const opt = {};
+  parts.slice(1).forEach(p => { const i = p.indexOf('='); if (i > 0) opt[p.slice(0, i)] = p.slice(i + 1); });
+  return { head: parts[0] || '', opt };
+}
+function humanSize(s) {
+  if (!s) return '容量未知';
+  const m = /^([0-9.]+)([KMGTP])$/i.exec(s);
+  if (!m) return s;
+  return m[1] + ' ' + ({ K: 'KB', M: 'MB', G: 'GB', T: 'TB', P: 'PB' }[m[2].toUpperCase()] || m[2]);
+}
+function fmtDisk(raw) {
+  const { head, opt } = splitPveVal(raw);
+  if (!head || head === 'none') return '—';
+  return humanSize(opt.size);
+}
+/* 卷 ID 冒号前是 PVE 存储（storage）名，例如 Old_Disk_Raid10:vm-100-disk-0 */
+function diskStorage(raw) {
+  const { head } = splitPveVal(raw);
+  if (!head || head === 'none') return '—';
+  const ci = head.indexOf(':');
+  return ci > 0 ? head.slice(0, ci) : '—';
+}
+function fmtNet(raw) {
+  const { head, opt } = splitPveVal(raw);
+  if (!head) return '—';
+  const bridge = opt.bridge || '默认网桥';
+  return bridge + (opt.vlan ? `（VLAN ${opt.vlan}）` : '');
+}
+function fmtCdrom(raw) {
+  const { head } = splitPveVal(raw);
+  if (!head || head === 'none') return '无';
+  return '已挂载 ' + head.split('/').pop();
+}
+function fmtBoot(raw) {
+  const s = String(raw || '');
+  if (!s) return '—';
+  const m = /order=([^,]+)/.exec(s);
+  if (!m) return s;
+  /* 光驱不写死 ide2：老机器可能挂在 sata0/scsi1，按 media=cdrom 反查 */
+  const label = d => /^net/i.test(d) ? '网络' : isCdDev(d) ? '光驱' : /^(scsi|sata|virtio|ide|nvme)\d+$/i.test(d) ? '硬盘' : d;
+  return m[1].split(';').map(label).join(' → ');
+}
+
+/* ===== 详情（双栏信息卡） ===== */
+function meter(pct) {
+  const cls = pct >= 85 ? 'danger' : pct >= 60 ? 'warn' : '';
+  return `<div class="kv-meter"><div class="kv-meter-fill ${cls}" style="width:${pct}%"></div></div>`;
+}
+/* CPU / 内存使用率：数值口径与 VirtKube 完全一致——CPU 保留一位小数（2.0 → 2、4.7 → 4.7），
+   内存为「整数百分比 (已用/总量 GB)」，如 11% (0.2/2.0 GB)；只在运行时展示，关机显示「—」 */
+function usageHTML() {
+  const v = VM, running = v.status === 'running';
+  const cpuPct = running ? Math.min(100, Math.max(0, (v.cpu || 0) * 100)) : 0;
+  const memPct = running && v.maxmem > 0 ? Math.min(100, Math.round((v.mem || 0) / v.maxmem * 100)) : 0;
+  const gb = b => ((b || 0) / 1073741824).toFixed(1);
+  return {
+    cpu: running ? `${Math.round(cpuPct * 10) / 10}%${meter(cpuPct)}` : '—',
+    mem: running ? `${memPct}% (${gb(v.mem)}/${gb(v.maxmem)} GB)${meter(memPct)}` : '—'
+  };
+}
+function renderDetail() {
+  const v = VM, cfg = CFG, u = usageHTML();
+  /* 只有运行中左侧「CPU / 内存使用率」才带进度条（各比普通行高 8px），关机时是纯文字行；
+     右侧没有对应行，所以在运行时给「网卡 / 光驱」各补 8px，两卡最后一行才对齐 */
+  const pad = v.status === 'running' ? ' kv-pad' : '';
+  // ide2 这类 cdrom 归到「光驱」行；efidisk 是 UEFI 固件分区（几 MB），不是用户磁盘
+  const disks = Object.keys(cfg).filter(k => /^(scsi|sata|virtio|ide|nvme)\d+$/.test(k) && !/media=cdrom/.test(String(cfg[k])));
+  /* 系统盘：优先取「引导顺序」里排最前的磁盘（那才是真正被引导的盘），没有 boot order 时取第一块 */
+  const sysKey = bootOrderOf(cfg).filter(k => disks.includes(k))[0] || disks[0] || '';
+  const nets = Object.keys(cfg).filter(k => /^net\d+$/.test(k));
+  const ip = EX && EX.ip ? `${EX.ip}` : '<span class="tag gray">未启用Agent</span>';
+  const os = EX && EX.os ? EX.os : '<span class="tag gray">未启用Agent</span>';
+  document.getElementById('baseInfo').innerHTML = `
+    <div class="kv"><span class="k">VMID</span><span class="v mono">${v.vmid}</span></div>
+    <div class="kv"><span class="k">名称</span><span class="v">${esc(v.name) || 'vm-' + v.vmid}</span></div>
+    <div class="kv"><span class="k">节点</span><span class="v">${esc(v.node)}</span></div>
+    <div class="kv"><span class="k">状态</span><span class="v">${statusTag(v.status)}</span></div>
+    <div class="kv"><span class="k">CPU 使用率</span><span class="v" id="kvCpu">${u.cpu}</span></div>
+    <div class="kv"><span class="k">内存使用率</span><span class="v" id="kvMem">${u.mem}</span></div>
+    <div class="kv"><span class="k">IP 地址</span><span class="v">${v.status === 'running' ? ip : '—'}</span></div>
+    <div class="kv"><span class="k">操作系统</span><span class="v">${v.status === 'running' ? os : '—'}</span></div>
+    <div class="kv"><span class="k">运行时长</span><span class="v">${fmtUptime(v.uptime)}</span></div>
+    <div class="kv"><span class="k">QEMU Agent</span><span class="v">${cfg.agent ? '已开启' : '未开启'}</span></div>
+    <div class="kv"><span class="k">标签</span><span class="v">${parseTags(v.tags).map(t => esc(t)).join('、') || '—'}</span></div>`;
+  document.getElementById('configInfo').innerHTML = `
+    <div class="kv"><span class="k">CPU</span><span class="v">${v.maxcpu} 核（${cfg.cpu || 'kvm64'} 类型）</span></div>
+    <div class="kv"><span class="k">内存</span><span class="v">${fmtSize(v.maxmem)}</span></div>
+    <div class="kv"><span class="k">系统盘</span><span class="v">${sysKey
+      ? fmtDisk(cfg[sysKey]) + '（' + sysKey + '）' + (disks.length > 1 ? '，另有 ' + (disks.length - 1) + ' 块数据盘' : '')
+      : '—'}</span></div>
+    <div class="kv"><span class="k" title="PVE 存储（storage）：系统盘所在的存储池，不是磁盘类型">存储池</span><span class="v">${sysKey ? diskStorage(cfg[sysKey]) : '—'}</span></div>
+    <div class="kv${pad}"><span class="k">网卡</span><span class="v">${nets.length ? nets.map(k => fmtNet(cfg[k])).join('<br>') : '—'}</span></div>
+    <div class="kv${pad}"><span class="k">光驱</span><span class="v">${fmtCdrom(cfg[cdKeyOf(cfg)])}</span></div>
+    <div class="kv"><span class="k">引导顺序</span><span class="v">${fmtBoot(cfg.boot)}</span></div>
+    <div class="kv"><span class="k">机型 / 固件</span><span class="v">${cfg.machine || 'i440fx'} / ${cfg.bios === 'ovmf' ? 'OVMF (UEFI)' : 'SeaBIOS'}</span></div>
+    <div class="kv"><span class="k">SCSI 控制器</span><span class="v mono">${cfg.scsihw || '—'}</span></div>
+    <div class="kv"><span class="k">显示设备</span><span class="v mono">${cfg.vga || '默认'}</span></div>
+    <div class="kv"><span class="k">开机自启</span><span class="v">${cfg.onboot === '1' ? '已开启' : '未开启'}</span></div>`;
+  /* 侧栏「弹出光盘」：光驱里没有 ISO 时置灰（跟软关机 / 断电关机同一套处理）；
+     改了配置后 reloadCFG 会再次调到这里，状态自动跟着变 */
+  const ej = document.getElementById('sideEjectCd'); if (ej) ej.classList.toggle('disabled', !cdImageOf(cfg));
+}
+
+/* ===== 挂载光盘 / 启动顺序（对齐 KVM：都从右侧「常用操作」进，在弹层里改）
+   PVE 里这两件事在原生界面都藏在「硬件」弹层：光驱是 ide2 这类 media=cdrom 磁盘项，
+   启动顺序是 boot=order=ide2;scsi0（按设备名排先后，不是按「硬盘/光驱/网络」类型）。 */
+function cdKeyOf(cfg) {
+  return Object.keys(cfg).sort().find(k => /media=cdrom/.test(String(cfg[k]))) || 'ide2';
+}
+function cdImageOf(cfg) {
+  const { head } = splitPveVal(cfg[cdKeyOf(cfg)]);
+  return !head || head === 'none' ? '' : head;
+}
+function isCdDev(k) { return /media=cdrom/.test(String((CFG || {})[k] || '')); }
+/* 可引导设备：磁盘 + 光驱 + 网卡。efidisk 是固件分区，不能引导，排除 */
+function bootCandidates(cfg) {
+  const disks = Object.keys(cfg).filter(k =>
+    /^(scsi|sata|virtio|ide|nvme)\d+$/.test(k) && !/^efidisk/.test(k) && String(cfg[k] || '').trim());
+  const nets = Object.keys(cfg).filter(k => /^net\d+$/.test(k));
+  return disks.concat(nets).sort();
+}
+function bootKindOf(k) { return /^net/.test(k) ? '网络' : isCdDev(k) ? '光驱' : '硬盘'; }
+function bootDevDesc(k) {
+  const { head, opt } = splitPveVal((CFG || {})[k]);
+  if (/^net\d+$/.test(k)) return (opt.bridge || '默认网桥') + (opt.vlan ? '（VLAN ' + opt.vlan + '）' : '');
+  let s = head || '—';
+  if (opt.size) s += ' · ' + humanSize(opt.size);
+  return s;
+}
+function bootOrderOf(cfg) {
+  const m = /order=([^,]+)/.exec(String(cfg.boot || ''));
+  return m ? m[1].split(';').filter(Boolean) : [];
+}
+let bootList = [];   // 弹层里的工作副本，点保存才写回 PVE
+
+/* 打开弹层时才拉镜像：按 VM 所在节点列（当前节点未必是它所在的节点） */
+async function openCdromModal() {
+  if (!VM) return;
+  const cur = cdImageOf(CFG);
+  document.getElementById('cdVmName').textContent = VM.name || ('vm-' + vmid);
+  document.getElementById('cdDevName').textContent = cdKeyOf(CFG);
+  document.getElementById('cdRunTip').style.display = VM.status === 'running' ? '' : 'none';
+  const sel = document.getElementById('cdSelect');
+  sel.innerHTML = '<option value="none">读取中…</option>';
+  document.getElementById('cdHint').textContent = '—';
+  document.getElementById('cdromModal').classList.add('open');
+  let isos = [];
+  try { isos = await API.get('/api/iso?node=' + encodeURIComponent(NODE)) || []; } catch (e) { isos = []; }
+  sel.innerHTML = '<option value="none">不挂载（弹出光盘）</option>' +
+    isos.map(i => `<option value="${esc(i.volid)}">${esc(String(i.filename || i.volid).split('/').pop())}（${fmtSize(i.size)}）</option>`).join('');
+  // 已挂载的镜像不在本节点列表里（比如从别的存储挂的）也要能显示出来
+  if (cur && !isos.some(i => i.volid === cur)) {
+    sel.insertAdjacentHTML('beforeend',
+      `<option value="${esc(cur)}">${esc(cur.split('/').pop())}（当前挂载）</option>`);
+  }
+  sel.value = cur || 'none';
+  document.getElementById('cdHint').textContent = cur
+    ? '当前已挂载 ' + cur.split('/').pop() + '；装完系统选「不挂载（弹出光盘）」，设备保留，随时可再挂回'
+    : '光驱为空，需要装系统或修复时再挂上 ISO';
+}
+function closeCdrom() { document.getElementById('cdromModal').classList.remove('open'); }
+async function saveCdrom() {
+  const btn = document.getElementById('cdSaveBtn');
+  const v = document.getElementById('cdSelect').value;
+  const running = VM && VM.status === 'running';
+  btn.disabled = true;
+  try {
+    await API.put(`/api/vms/${vmid}/config`, { cdrom: v === 'none' ? '' : v });
+    closeCdrom();
+    toast(v === 'none' ? '光盘已弹出' : (running ? '镜像已挂载，重启后生效' : '镜像已挂载'));
+    await reloadCFG();
+  } catch (e) { toast(e.message, false); } finally { btn.disabled = false; }
+}
+
+/* 侧栏「弹出光盘」：只清掉光驱里的 ISO 引用，设备槽位保留（PVE 侧 <光驱>=none,media=cdrom）。
+   常见场景：ISO 文件已在「镜像管理」里删掉，但虚拟机配置仍指向它 —— PVE 迁移预检会判定
+   「本地存储上的光驱」而拒绝迁移，必须先真正弹出（把配置改成 none），光删文件不算。 */
+async function sideEjectCd() {
+  if (!VM) return;
+  const cur = cdImageOf(CFG);
+  if (!cur) { toast('当前没有挂载光盘', false); return; }
+  if (!await confirmAction(`确认弹出光盘「${cur.split('/').pop()}」？\n只断开引用，不会删除镜像文件。`)) return;
+  try {
+    await API.put(`/api/vms/${vmid}/config`, { cdrom: '' });
+    toast('光盘已弹出');
+    await reloadCFG();
+  } catch (e) { toast(e.message, false); }
+}
+
+function openBootModal() {
+  if (!VM) return;
+  document.getElementById('bootVmName').textContent = VM.name || ('vm-' + vmid);
+  document.getElementById('bootRunTip').style.display = VM.status === 'running' ? '' : 'none';
+  const cand = bootCandidates(CFG), cur = bootOrderOf(CFG);
+  // 当前顺序里可能含已不在配置中的设备（比如盘被删了），原样保留，不替用户偷偷改写
+  bootList = cur.length ? cur.slice() : cand.slice(0, 1);
+  renderBootList();
+  document.getElementById('bootModal').classList.add('open');
+}
+function closeBoot() { document.getElementById('bootModal').classList.remove('open'); }
+function renderBootList() {
+  const cand = bootCandidates(CFG), list = document.getElementById('bootList');
+  if (!bootList.length) {
+    list.innerHTML = '<div class="boot-tip">这台虚拟机没有可引导的设备。</div>';
+  } else {
+    list.innerHTML = bootList.map((dev, i) => {
+      // PVE 的 boot order 不能为空：只剩一个设备时不允许删
+      const canDel = bootList.length > 1;
+      return `<div class="boot-item">
+        <span class="boot-no">${i + 1}</span>
+        <div class="boot-main">
+          <div class="boot-name">${bootKindOf(dev)}</div>
+          <div class="boot-dev">${esc(dev)} · ${esc(bootDevDesc(dev))}</div>
+        </div>
+        <button class="boot-btn" onclick="bootMove(${i},-1)"${i === 0 ? ' disabled' : ''} title="上移">▲</button>
+        <button class="boot-btn" onclick="bootMove(${i},1)"${i === bootList.length - 1 ? ' disabled' : ''} title="下移">▼</button>
+        <button class="boot-btn del" onclick="bootRemove(${i})"${canDel ? '' : ' disabled'}
+          title="${canDel ? '移除此设备' : '至少要保留一个引导设备'}">✕</button>
+      </div>`;
+    }).join('');
+  }
+  // 还没进顺序的设备：点一下追加到末尾（PVE 后端限 4 个）
+  const rest = cand.filter(d => !bootList.includes(d));
+  document.getElementById('bootAdd').innerHTML = (rest.length && bootList.length < 4)
+    ? '<span style="font-size:12px;color:#94a3b8">其他可添加：</span>' +
+      rest.map(d => `<button onclick="bootAdd('${d}')">${bootKindOf(d)} ${esc(d)}</button>`).join('')
+    : '';
+}
+function bootMove(i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= bootList.length) return;
+  const t = bootList[i]; bootList[i] = bootList[j]; bootList[j] = t;
+  renderBootList();
+}
+function bootRemove(i) {
+  if (bootList.length <= 1) return;
+  bootList.splice(i, 1); renderBootList();
+}
+function bootAdd(dev) {
+  if (bootList.length >= 4) { toast('最多 4 个引导设备', false); return; }
+  bootList.push(dev); renderBootList();
+}
+async function saveBoot() {
+  if (!bootList.length) { toast('至少要保留一个引导设备', false); return; }
+  try {
+    await API.put(`/api/vms/${vmid}/config`, { boot: bootList.join(';') });
+    closeBoot();
+    toast(VM && VM.status === 'running' ? '已保存，重启虚拟机后生效' : '启动顺序已保存');
+    await reloadCFG();
+  } catch (e) { toast(e.message, false); }
+}
+
+/* 保存后重新拉一次配置：让上面的「配置信息」卡里的光驱 / 引导顺序跟着变 */
+async function reloadCFG() {
+  const d = await API.get('/api/vms/' + vmid);
+  CFG = d.config || CFG;
+  renderDetail();
+}
+
+/* CPU / 内存使用率每 10 秒静默刷新（只更新这两行，不重绘整页） */
+async function refreshUsage() {
+  if (document.hidden || !VM) return;
+  try {
+    const d = await API.get('/api/vms/' + vmid);
+    if (!d.vm) return;
+    VM.cpu = d.vm.cpu; VM.mem = d.vm.mem; VM.maxmem = d.vm.maxmem;
+    const u = usageHTML();
+    const a = document.getElementById('kvCpu'), b = document.getElementById('kvMem');
+    if (a) a.innerHTML = u.cpu;
+    if (b) b.innerHTML = u.mem;
+  } catch (e) { /* 静默失败，不打扰用户 */ }
+}
+setInterval(refreshUsage, 10000);
+
+/* ===== 监控 ===== */
+document.getElementById('monRanges').addEventListener('click', e => {
+  if (!e.target.classList.contains('mon-range')) return;
+  document.querySelectorAll('.mon-range').forEach(b => b.classList.remove('active'));
+  e.target.classList.add('active');
+  monTF = e.target.dataset.tf;
+  loadMonitor();
+});
+
+/* 数组的均值 / 峰值（自动跳过 null） */
+function avgMax(arr) {
+  const v = arr.filter(x => x != null && isFinite(x));
+  if (!v.length) return { avg: null, max: null };
+  let s = 0, mx = -Infinity;
+  v.forEach(x => { s += x; if (x > mx) mx = x; });
+  return { avg: s / v.length, max: mx };
+}
+/* 仅返回百分比数字串（不含 %），配合 .mon-card-unit 的小号 % 使用，避免重复百分号 */
+function pctNum(v) { return (v * 100).toFixed(v < 0.1 ? 1 : 0); }
+
+async function loadMonitor() {
+  const btn = document.getElementById('monRefresh');
+  btn.classList.add('spin');
+  try {
+    const rows = await API.get(`/api/vms/${vmid}/rrddata?timeframe=${monTF}`) || [];
+    // 六张图共用同一组有效采样点，x 轴 / 悬浮提示才不会错位（关机时部分字段为 null）
+    const valid = rows.filter(r => r.cpu != null && r.mem != null);
+    const xl = xLabelsFromRows(valid);
+    const last = valid[valid.length - 1] || {};
+    const pick = k => valid.map(r => (r[k] == null ? null : r[k]));
+    // CPU / 内存的均值、峰值（KVM 同款：小字展示 均值·峰值 / 已用·总量·均值）
+    const cpu = avgMax(valid.map(r => r.cpu).filter(x => x != null));
+    const memTotal = last.maxmem || (VM && VM.maxmem);
+    const mem = avgMax(valid.map(r => r.mem).filter(x => x != null));
+    const gb = b => ((b || 0) / 1073741824).toFixed(1);
+    // 当前值卡（CPU / 内存均用百分比，与 KVM 性能监控一致）
+    document.getElementById('curCpu').innerHTML = last.cpu != null ? pctNum(last.cpu) + '<span class="mon-card-unit">%</span>' : '—';
+    document.getElementById('curCpuSub').textContent = cpu.avg != null ? `均值 ${fmtPct(cpu.avg)} · 峰值 ${fmtPct(cpu.max)}` : '—';
+    document.getElementById('curMem').innerHTML = (last.mem != null && memTotal) ? pctNum(last.mem / memTotal) + '<span class="mon-card-unit">%</span>' : '—';
+    document.getElementById('curMemSub').textContent = (last.mem != null && memTotal)
+      ? `已用 ${gb(last.mem)} / ${gb(memTotal)} GB · 均值 ${fmtPct(mem.avg / memTotal)}`
+      : '—';
+    const rd = last.diskread || 0, wr = last.diskwrite || 0;
+    document.getElementById('curIo').textContent = (rd + wr > 0 ? fmtSize(rd + wr) : '0') + '/s';
+    document.getElementById('curIoSub').textContent = `读 ${rd>0?fmtSize(rd):'0'}/s · 写 ${wr>0?fmtSize(wr):'0'}/s`;
+    const ni = last.netin || 0, no = last.netout || 0;
+    document.getElementById('curNet').textContent = (ni + no > 0 ? fmtSize(ni + no) : '0') + '/s';
+    document.getElementById('curNetSub').textContent = `入 ${ni>0?fmtSize(ni):'0'}/s · 出 ${no>0?fmtSize(no):'0'}/s`;
+    // 1-2：CPU / 内存使用率
+    spark(document.getElementById('cpuChart'), [{ key: 'cpu', data: pick('cpu') }], { colors: ['#2f7bf0'], xLabels: xl, labels: ['CPU 使用率'], fmtVal: v => fmtPct(v) });
+    const memPct = memTotal ? valid.map(r => r.mem / memTotal) : [];
+    spark(document.getElementById('memChart'), [{ key: 'mem', data: memPct }], { colors: ['#8b5cf6'], xLabels: xl, labels: ['内存使用'], yMin: 0, yMax: 1, fmtVal: v => (v == null ? '—' : Math.round(v * 100) + '%') });
+    // 3-4：磁盘 IO / 网络流量
+    const bytes = v => (v == null ? '—' : fmtSize(v) + '/s');
+    spark(document.getElementById('ioChart'),
+      [{ key: 'diskread', data: pick('diskread') }, { key: 'diskwrite', data: pick('diskwrite') }],
+      { colors: ['#2f7bf0', '#10b981'], xLabels: xl, labels: ['读取', '写入'], fmtVal: bytes });
+    spark(document.getElementById('netChart'),
+      [{ key: 'netin', data: pick('netin') }, { key: 'netout', data: pick('netout') }],
+      { colors: ['#2f7bf0', '#10b981'], xLabels: xl, labels: ['入', '出'], fmtVal: bytes });
+    // 5：内存占用（GB）——客户机内部已用 vs 宿主机实际分配，可看出 balloon / 虚拟化的额外开销
+    const toGB = v => (v == null ? null : +(v / 1073741824).toFixed(2));
+    spark(document.getElementById('memSizeChart'),
+      [{ key: 'mem', data: pick('mem').map(toGB) }, { key: 'memhost', data: pick('memhost').map(toGB) }],
+      { colors: ['#8b5cf6', '#94a3b8'], xLabels: xl, labels: ['客户机已用', '宿主机分配'], fmtVal: v => (v == null ? '—' : Number(v).toFixed(1) + ' GB') });
+    // 6：IO 压力（PVE 原生 pressureiosome / pressureiofull，单位 %）
+    const psiSome = pick('pressureiosome'), psiFull = pick('pressureiofull');
+    const hasPsi = psiSome.some(v => v != null) || psiFull.some(v => v != null);
+    spark(document.getElementById('psiChart'),
+      hasPsi ? [{ key: 'some', data: psiSome }, { key: 'full', data: psiFull }] : [{ key: 'some', data: [] }],
+      { colors: ['#f59e0b', '#ef4444'], xLabels: xl, labels: ['some', 'full'], fmtVal: v => (v == null ? '—' : Number(v).toFixed(2) + '%') });
+  } catch (e) {
+    toast('监控数据加载失败：' + e.message, false);
+  }
+  btn.classList.remove('spin');
+}
+
+/* ===== 快照 ===== */
+async function renderSnapshots() {
+  const snaps = await API.get(`/api/vms/${vmid}/snapshots`) || [];
+  document.getElementById('snapRows').innerHTML = snaps.map(s => `
+    <tr><td class="mono" title="${esc(s.name)}">${esc(s.name)}</td><td class="muted">${esc(s.desc) || '—'}</td>
+    <td class="muted">${fmtTime(s.snaptime)}</td>
+    <td>${s.vmstate ? '<span class="tag green">是</span>' : '<span class="tag gray">否</span>'}</td>
+    <td><div class="actions">
+      <button class="btn sm plain" onclick="rollbackSnap('${esc(s.name)}')">回滚</button>
+      <button class="btn sm danger-plain" onclick="deleteSnap('${esc(s.name)}')">删除</button>
+    </div></td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">该虚拟机还没有快照</td></tr>';
+}
+async function createSnapshot() {
+  const name = document.getElementById('snapName').value.trim();
+  const desc = document.getElementById('snapDesc').value.trim();
+  const ram = document.getElementById('snapRam').checked;
+  try {
+    await API.post(`/api/vms/${vmid}/snapshots`, { name, desc, includeRam: ram });
+    toast('快照任务已下发');
+    setTimeout(renderSnapshots, 3000);
+  } catch (e) { toast(e.message, false); }
+}
+async function deleteSnap(name) {
+  if (!await confirmAction(`确认删除快照「${name}」？删除后不可恢复。`)) return;
+  try {
+    await API.req('DELETE', `/api/vms/${vmid}/snapshots/${name}`);
+    toast('快照删除任务已下发');
+    setTimeout(renderSnapshots, 3000);
+  } catch (e) { toast(e.message, false); }
+}
+async function rollbackSnap(name) {
+  if (!await confirmAction(`警告：确认回滚到快照「${name}」？\n回滚将丢弃虚拟机当前磁盘状态，且虚拟机需处于关机状态。`)) return;
+  try {
+    await API.post(`/api/vms/${vmid}/snapshots/${name}/rollback`);
+    toast('回滚任务已下发');
+  } catch (e) { toast(e.message, false); }
+}
+
+/* ===== 硬件配置 ===== */
+async function saveConfig(patch) {
+  if (patch.cores !== undefined && (!patch.cores || patch.cores < 1)) { toast('CPU 核心数无效', false); return; }
+  if (patch.memoryMB !== undefined && (!patch.memoryMB || patch.memoryMB < 16)) { toast('内存无效（至少 16MB）', false); return; }
+  try {
+    await API.put(`/api/vms/${vmid}/config`, patch);
+    toast('配置已保存，部分项需重启虚拟机生效');
+    setTimeout(() => location.reload(), 1500);
+  } catch (e) { toast(e.message, false); }
+}
+
+/* ===== 编辑配置（KVM 同款居中弹层）：字段一次改完，只提交有变化的项 ===== */
+const EDIT_ORIG = {};   // 打开弹层时的原始输入串：内存 MB↔GB 换算有小数，用「文本没变就不提交」避免误改
+function curMemMB() {
+  return +(CFG.memory || 0) || Math.round((VM && VM.maxmem || 0) / 1048576);
+}
+function fillEdit() {
+  if (!VM) return;
+  const set = (id, v) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.value = v == null ? '' : v;
+    EDIT_ORIG[id] = el.value;
+  };
+  document.getElementById('editVmName').textContent = (VM.name || 'vm-' + VM.vmid) + '（VMID ' + VM.vmid + '）';
+  set('hwCores', CFG.cores || VM.maxcpu);
+  // MB 不好算：统一按 GB 展示，保存时再换成 MB
+  set('hwMem', Math.round(curMemMB() / 1024 * 100) / 100);
+  set('hwOnboot', CFG.onboot === '1' || CFG.onboot === 1 ? '1' : '');
+  set('hwAgent', CFG.agent ? '1' : '');
+  set('hwTags', VM.tags || '');
+  set('hwName', VM.name || '');
+}
+function openEdit() {
+  fillEdit();
+  document.getElementById('editModal').classList.add('open');
+}
+function closeEdit() { document.getElementById('editModal').classList.remove('open'); }
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  closeEdit(); closeCdrom(); closeBoot();
+});
+async function saveEdit() {
+  const val = id => document.getElementById(id).value;
+  const changed = id => val(id) !== EDIT_ORIG[id];
+  const cores = Math.round(+val('hwCores') || 0);
+  const memMB = Math.round((+val('hwMem') || 0) * 1024);
+  if (!cores || cores < 1) { toast('CPU 核心数无效', false); return; }
+  if (changed('hwMem') && (!memMB || memMB < 16)) { toast('内存无效（至少 0.02 GB）', false); return; }
+  const patch = {};
+  if (cores !== +(CFG.cores || VM.maxcpu)) patch.cores = cores;
+  if (changed('hwMem')) patch.memoryMB = memMB;
+  patch.onboot = !!val('hwOnboot');
+  patch.agent = !!val('hwAgent');
+  if (changed('hwTags')) patch.tags = val('hwTags').trim();
+  const name = val('hwName').trim();
+  if (name && changed('hwName')) patch.name = name;
+  closeEdit();
+  await saveConfig(patch);
+}
+
+/* ===== 备份 ===== */
+async function renderBackups() {
+  const bks = await API.get(`/api/backups?vmid=${vmid}`) || [];
+  document.getElementById('bkRows').innerHTML = bks.map(b => `
+    <tr><td class="mono" title="${esc(b.filename || b.volid)}">${esc(b.filename || b.volid)}</td>
+    <td><span class="tag blue">${esc(b.storage)}</span></td>
+    <td class="muted">${fmtSize(b.size)}</td>
+    <td class="muted">${fmtTime(b.ctime)}</td>
+    <td><div class="actions">
+      <button class="btn sm plain" onclick="openNativePanel()"><i class="fa-solid fa-arrow-up-right-from-square"></i> 原生面板</button>
+    </div></td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">没有找到此虚拟机的备份</td></tr>';
+}
+
+let NATIVE_URL = '';
+async function loadBackupStores() {
+  try {
+    const me = await API.get('/api/me');
+    NATIVE_URL = me.pveUrl || '';
+    const stores = await API.get(`/api/nodes/${NODE}/storage`) || [];
+    const ok = stores.filter(s => s.enabled && s.active && (s.content || '').includes('backup'));
+    document.getElementById('bkStore').innerHTML = ok.length
+      ? ok.map(s => `<option value="${s.storage}">${s.storage}（${s.type}）</option>`).join('')
+      : '<option value="">没有可用的备份存储</option>';
+  } catch (e) { }
+}
+
+async function doBackup() {
+  const store = document.getElementById('bkStore').value;
+  if (!store) { toast('没有可用的备份存储', false); return; }
+  const mode = document.getElementById('bkMode').value;
+  const notes = document.getElementById('bkNotes').value.trim();
+  if (!await confirmAction(`确认备份 vm ${vmid} 到存储「${store}」？\n模式：${mode}${notes ? '\n备注：' + notes : ''}`)) return;
+  const btn = document.getElementById('btnBackup');
+  btn.disabled = true;
+  try {
+    const res = await API.post(`/api/vms/${vmid}/backup`, { storage: store, mode, compress: 'zstd', notes });
+    // 状态提示统一走居中 toast（与「快照任务已下发」同款），不再在按钮旁堆灰字
+    toast('备份任务已下发，正在备份…');
+    pollBackupTask(res.upid);
+  } catch (e) {
+    toast('发起备份失败：' + e.message, false);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function pollBackupTask(upid) {
+  const b64 = btoa(unescape(encodeURIComponent(upid))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let n = 0;
+  const timer = setInterval(async () => {
+    n++;
+    try {
+      const t = await API.get(`/api/tasks/${b64}/status`);
+      if (t.status === 'running') return;   // 备份中不刷提示，避免刷屏；完成/失败再提示
+      clearInterval(timer);
+      if (String(t.exitstatus || '').includes('OK')) {
+        toast('备份完成');
+        renderBackups();
+      } else {
+        toast('备份失败：' + (t.exitstatus || '未知错误'), false);
+      }
+    } catch (e) { if (n > 120) clearInterval(timer); }
+  }, 5000);
+}
+
+function openNativePanel() { if (NATIVE_URL) window.open(NATIVE_URL, '_blank', 'noopener'); }
+
+/* ===== Cloud-Init ===== */
+function fillCloudInit() {
+  const g = (id, v) => { const el = document.getElementById(id); if (el) el.value = v == null ? '' : v; };
+  g('ciUser', CFG.ciuser);
+  g('ciIp', CFG.ipconfig0);
+  g('ciDns', CFG.nameserver);
+  g('ciDomain', CFG.searchdomain);
+  // sshkeys 在 PVE 里是 URL 编码后的多行文本
+  let keys = CFG.sshkeys || '';
+  try { keys = decodeURIComponent(keys); } catch (e) { }
+  g('ciKeys', keys);
+  const hasCi = !!(CFG.ide2 || CFG.ciaddr || CFG.sata0 || CFG.scsi0 && String(CFG.scsi0).includes('cloudinit'));
+  const b = document.getElementById('ciBanner');
+  if (!hasCi && !CFG.ciuser) {
+    b.className = 'banner';
+    b.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> 没有检测到 cloud-init 磁盘：这些参数会写进配置但不生效。需要先在原生面板给虚拟机添加 cloud-init 设备。';
+  }
+}
+
+async function saveCI(patch) {
+  const clean = {};
+  Object.keys(patch).forEach(k => {
+    const v = patch[k];
+    if (v !== undefined && v !== null && String(v).trim() !== '') clean[k] = String(v);
+  });
+  if (!Object.keys(clean).length) { toast('没有填写内容', false); return; }
+  try {
+    await API.put(`/api/vms/${vmid}/config`, clean);
+    toast('Cloud-Init 配置已保存');
+    const d = await API.get('/api/vms/' + vmid);
+    CFG = d.config || CFG;
+    fillCloudInit();
+  } catch (e) { toast(e.message, false); }
+}
+
+/* ===== 迁移 ===== */
+/* 目标节点表格补齐「在哪 / 什么版本 / 还剩多少资源」：迁移前不用再切节点看 */
+async function renderMigrate() {
+  const nodes = await API.get('/api/nodes');
+  const others = nodes.filter(n => n.node !== NODE);
+  const memPct = n => (n.maxmem > 0 ? Math.round((n.mem || 0) / n.maxmem * 100) : 0);
+  const gb = b => ((b || 0) / 1073741824).toFixed(1);
+  // 版本不一致时提示：跨大版本在线迁移常被 PVE 拒绝（需先升级到同版本）
+  const cur = nodes.find(x => x.node === NODE);
+  const curVer = cur && cur.pveVersion;
+  const verCell = n => {
+    if (!n.pveVersion) return '—';
+    if (curVer && n.pveVersion !== curVer) {
+      return `<span style="color:#d97706" title="与当前节点 ${curVer} 不一致，在线迁移可能失败">${n.pveVersion}</span>`;
+    }
+    return esc(n.pveVersion);
+  };
+  document.getElementById('migRows').innerHTML = others.map(n => `
+    <tr><td><b>${esc(n.node)}</b></td>
+    <td class="col-c">${n.status === 'online'
+      ? '<span class="status-badge running"><i class="dot"></i>在线</span>'
+      : '<span class="status-badge offline"><i class="dot"></i>离线</span>'}</td>
+    <td>${esc(n.ip) || '—'}</td>
+    <td class="col-c">${verCell(n)}</td>
+    <td class="col-c" title="${n.maxcpu || 0} 核">${n.status === 'online' ? fmtPct(n.cpu) : '—'}</td>
+    <td class="col-c" title="${gb(n.mem)} / ${gb(n.maxmem)} GB">${n.status === 'online' ? memPct(n) + '%' : '—'}</td>
+    <td class="col-c" id="migchk-${n.node}"><span class="muted">未执行</span></td>
+    <td><div class="actions">
+      <button class="btn sm plain" onclick="migCheck('${n.node}')">预检</button>
+      <button class="btn sm primary" onclick="doMigrate('${n.node}')">迁移</button>
+    </div></td></tr>`).join('') || '<tr><td colspan="8" class="empty">当前为单节点，没有可迁移的目标</td></tr>';
+}
+async function migCheck(target) {
+  const el = document.getElementById('migchk-' + target);
+  const box = document.getElementById('migBlockers');
+  el.innerHTML = '<span class="muted">检查中…</span>';
+  try {
+    const r = await API.get(`/api/vms/${vmid}/migrate-check?target=${encodeURIComponent(target)}`);
+    const bl = (r && r.blockers) || [];
+    if (bl.length) {
+      el.innerHTML = `<span class="tag red" style="cursor:help" title="${esc(bl.join('\n'))}">不通过</span>`;
+      /* 原因别只藏在 tooltip 里：截图/不悬停时根本看不见，直接摊在表格下面 */
+      if (box) box.innerHTML = `<span style="color:#b45309">迁到 ${esc(target)} 的预检不通过：</span>` + bl.map(x => esc(x)).join('；');
+    } else {
+      el.innerHTML = '<span class="tag green">通过</span>';
+      if (box) box.innerHTML = '';
+    }
+  } catch (e) {
+    el.innerHTML = `<span class="tag red" title="${esc(e.message)}">不通过</span>`;
+    if (box) box.innerHTML = `<span style="color:#b45309">预检失败：</span>${esc(e.message)}`;
+  }
+}
+async function doMigrate(target) {
+  if (!await confirmAction(`确认把 vm ${vmid} 迁移到节点「${target}」？运行中的虚拟机将使用在线迁移。`)) return;
+  try {
+    const res = await API.post(`/api/vms/${vmid}/migrate`, { target, online: VM.status === 'running' });
+    toast('迁移任务已下发，正在迁移…');
+    pollMigrate(res.upid, target);
+  } catch (e) { toast(e.message, false); }
+}
+// 任务下发成功 ≠ 迁移成功：PVE 可能几秒后才 abort，必须跟到底再报结果
+function pollMigrate(upid, target) {
+  const b64 = btoa(unescape(encodeURIComponent(upid))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let n = 0;
+  const timer = setInterval(async () => {
+    n++;
+    try {
+      const t = await API.get(`/api/tasks/${b64}/status`);
+      if (t.status === 'running') { if (n > 1200) clearInterval(timer); return; }
+      clearInterval(timer);
+      const exit = String(t.exitstatus || '');
+      if (exit.includes('OK')) {
+        toast(`迁移完成，虚拟机已在 ${target}`);
+        setTimeout(() => location.reload(), 1200);
+      } else {
+        let reason = exit || '未知原因';
+        try {
+          const lg = await API.get(`/api/tasks/${b64}/log?limit=200`);
+          const errs = (lg.lines || []).filter(l => l.includes('ERROR'));
+          if (errs.length) reason = errs[errs.length - 1].replace(/^TASK ERROR:\s*/, '').replace(/^ERROR:\s*/, '');
+        } catch (_) {}
+        toast('迁移失败：' + reason, false);
+      }
+    } catch (e) { if (n > 1200) clearInterval(timer); }
+  }, 3000);
+}
+
+/* ===== 标签页（VirtKube 式 tab-item） ===== */
+const TAB_IDS = ['detail', 'monitor', 'cloudinit', 'snapshot', 'backup', 'migrate'];
+function gotoTab(id) {
+  document.querySelectorAll('#tabs .tab-item').forEach(t => t.classList.toggle('active', t.dataset.tab === id));
+  TAB_IDS.forEach(t => { document.getElementById(t).style.display = (t === id) ? '' : 'none'; });
+  if (id === 'monitor' && !document.getElementById('cpuChart').__sparkOpts) loadMonitor();
+}
+document.getElementById('tabs').addEventListener('click', e => {
+  const t = e.target.closest('.tab-item');
+  if (t) gotoTab(t.dataset.tab);
+});
+
+/* ===== 右侧常用操作：全部对应面板已实现的接口，不做空壳按钮 ===== */
+function gotoSnapshot() {
+  gotoTab('snapshot');
+  setTimeout(() => document.getElementById('snapName').focus(), 60);
+}
+function sidePower(action) {
+  if (VM) {
+    if (action === 'start' && VM.status === 'running') { toast('虚拟机已在运行', false); return; }
+    if (action !== 'start' && VM.status !== 'running') { toast('虚拟机已关机', false); return; }
+  }
+  power(action);
+}
+async function deleteVM() {
+  const input = window.prompt(`高危操作：删除虚拟机 vm ${vmid} 将同时删除其磁盘，且不可恢复！\n如确认，请输入 VMID（${vmid}）：`, '');
+  if (input === null) return;
+  if (input.trim() !== String(vmid)) { toast('VMID 不匹配，已取消', false); return; }
+  try {
+    await API.req('DELETE', `/api/vms/${vmid}?confirm=${vmid}`);
+    toast('删除指令已下发');
+    setTimeout(() => location.href = 'vms.html', 2500);
+  } catch (e) { toast(e.message, false); }
+}
+
+/* ===== 电源 / 控制台 ===== */
+async function power(action) {
+  const names = { start: '开机', stop: '关机', reboot: '重启' };
+  if (!await confirmAction(`确认对虚拟机 vm ${vmid} 执行「${names[action]}」？`)) return;
+  try {
+    await API.post(`/api/vms/${vmid}/${action}`);
+    toast(`${names[action]}指令已下发`);
+    setTimeout(() => location.reload(), 2500);
+  } catch (e) { toast(e.message, false); }
+}
+/* 控制台改为独立页面新标签打开（VirtKube 同款），不再内嵌 iframe TAB */
+function gotoConsole() {
+  window.open(`console.html?vmid=${vmid}`, '_blank');
+}
+// 窗口尺寸变化由 app.js 统一重绘图表，不再整页刷新
+</script>
+</body>
+</html>

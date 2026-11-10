@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# PveKube（维立方 PVE 管理面板）一键安装 / 升级脚本
+#
+#   首次安装 :  sudo bash deploy.sh
+#   升级     :  sudo bash deploy.sh          （配置文件保留，只换二进制和前端）
+#   全自动   :  sudo bash deploy.sh --pve https://10.0.0.10:8006 --pve-pass xxx \
+#                                   --admin-pass xxx --port 8080 --yes
+#
+# 做了什么：装二进制 + 前端到 /opt/pvekube，生成 config.json，注册 systemd 服务并开机自启。
+set -euo pipefail
+
+APP=pvekube
+INSTALL_DIR=/opt/pvekube
+PORT=8080
+PVE_URL=""
+PVE_USER="root@pam"
+PVE_PASS=""
+ADMIN_PASS=""
+FORCE=0
+ASSUME_YES=0
+
+SRC_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
+c_green='\033[32m'; c_red='\033[31m'; c_dim='\033[2m'; c_bold='\033[1m'; c_off='\033[0m'
+say()  { printf '%b\n' "$*"; }
+ok()   { say "${c_green}✔${c_off} $*"; }
+die()  { say "${c_red}✘ $*${c_off}" >&2; exit 1; }
+step() { say "\n${c_bold}==> $*${c_off}"; }
+
+usage() {
+  cat <<'EOF'
+用法: sudo bash deploy.sh [选项]
+
+  --dir <路径>        安装目录，默认 /opt/pvekube
+  --port <端口>       面板端口，默认 8080
+  --pve <地址>        PVE 地址，如 https://10.0.0.10:8006
+  --pve-user <账号>   PVE 账号，默认 root@pam
+  --pve-pass <密码>   PVE 密码（也可改用 API Token，装完再改 config.json）
+  --admin-pass <密码> 面板管理员密码
+  --force             覆盖已有 config.json（会丢现有密码与 PVE 配置）
+  --yes               不询问，用默认值 / 参数直装
+
+不带参数的选项会交互式询问；`--pve-pass` 等敏感值建议交互输入，避免留在 shell 历史里。
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir)        INSTALL_DIR=${2:?}; shift 2 ;;
+    --port)       PORT=${2:?}; shift 2 ;;
+    --pve)        PVE_URL=${2:?}; shift 2 ;;
+    --pve-user)   PVE_USER=${2:?}; shift 2 ;;
+    --pve-pass)   PVE_PASS=${2:?}; shift 2 ;;
+    --admin-pass) ADMIN_PASS=${2:?}; shift 2 ;;
+    --force)      FORCE=1; shift ;;
+    --yes|-y)     ASSUME_YES=1; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    *)            die "未知参数: $1（--help 看用法）" ;;
+  esac
+done
+
+# ---------- 0. 环境检查 ----------
+[ "$(id -u)" = "0" ] || die "请用 root 运行：sudo bash deploy.sh"
+command -v systemctl >/dev/null 2>&1 || die "本脚本依赖 systemd；容器里请改用 Docker 部署（见 INSTALL.md 方式二）"
+
+ask() { # ask <提示> <变量名> <默认值> <是否静默>
+  local prompt=$1 var=$2 def=${3:-} secret=${4:-0} input=""
+  if [ -n "$def" ]; then prompt="$prompt [$def]"; fi
+  while :; do
+    if [ "$secret" = "1" ]; then
+      read -r -s -p "$prompt " input || die "读取输入失败"
+      echo
+    else
+      read -r -p "$prompt " input || die "读取输入失败"
+    fi
+    [ -n "$input" ] || input=$def
+    [ -n "$input" ] && break
+    say "${c_red}不能为空${c_off}"
+  done
+  printf -v "$var" '%s' "$input"
+}
+
+# ---------- 1. 收集参数 ----------
+CFG_PATH="$INSTALL_DIR/config.json"
+UPGRADE=0
+if [ -f "$CFG_PATH" ] && [ "$FORCE" = "0" ]; then
+  UPGRADE=1
+  step "检测到已有安装：$INSTALL_DIR"
+  say "${c_dim}保留现有 config.json（含面板密码与 PVE 连接信息），只更新程序与前端页面。${c_off}"
+  say "${c_dim}如需重配，加 --force 重跑。${c_off}"
+fi
+
+if [ "$UPGRADE" = "0" ]; then
+  step "配置面板"
+  if [ -z "$PVE_URL" ]; then
+    if [ "$ASSUME_YES" = "1" ]; then die "非交互模式必须给 --pve"; fi
+    ask "PVE 地址（形如 https://10.0.0.10:8006）" PVE_URL
+  fi
+  case "$PVE_URL" in
+    http://*|https://*) ;;
+    *) PVE_URL="https://$PVE_URL" ;;
+  esac
+  if [ "$ASSUME_YES" = "0" ]; then
+    ask "PVE 账号" PVE_USER "root@pam"
+    [ -n "$PVE_PASS" ] || ask "PVE 密码（root@pam 的登录密码，输入不回显）" PVE_PASS "" 1
+    ask "面板监听端口" PORT "$PORT"
+    [ -n "$ADMIN_PASS" ] || {
+      ask "面板管理员新密码（登录面板用，至少 6 位）" ADMIN_PASS "" 1
+      local_pw="$ADMIN_PASS"
+      ask "再输一次" ADMIN_PASS "" 1
+      [ "$ADMIN_PASS" = "$local_pw" ] || die "两次输入的密码不一致"
+    }
+  else
+    [ -n "$PVE_PASS" ]  || die "非交互模式必须给 --pve-pass"
+    [ -n "$ADMIN_PASS" ] || die "非交互模式必须给 --admin-pass"
+  fi
+  [ ${#ADMIN_PASS} -ge 6 ] || die "面板密码至少 6 位"
+fi
+
+# ---------- 2. 准备程序 ----------
+step "准备程序文件"
+BIN_SRC=""
+# 用 -f 而不是 -x：从 Release 下载的二进制、或 scp/sftp 传上来的，常常没有执行位
+if [ -f "$SRC_DIR/$APP" ]; then
+  BIN_SRC="$SRC_DIR/$APP"
+  ok "使用同目录的预编译二进制 $APP（$(du -h "$BIN_SRC" | cut -f1)）"
+elif command -v go >/dev/null 2>&1; then
+  ok "检测到 $(go version | awk '{print $3}')，开始编译（首次约 10 秒）"
+  ( cd "$SRC_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "/tmp/$APP.build" ./cmd/server ) \
+    || die "编译失败，可改用预编译二进制（把 $APP 放到脚本同目录）"
+  BIN_SRC="/tmp/$APP.build"
+else
+  die "既没有预编译二进制 $APP，也没装 Go。请装 Go 1.22+（apt install golang-go），或从 Release 下载 $APP 放到脚本同目录。"
+fi
+[ -d "$SRC_DIR/web/static" ] || die "缺少前端目录 web/static（请在仓库根目录运行本脚本）"
+
+mkdir -p "$INSTALL_DIR"
+install -m 0755 "$BIN_SRC" "$INSTALL_DIR/$APP"
+rm -rf "$INSTALL_DIR/web"
+cp -r "$SRC_DIR/web" "$INSTALL_DIR/web"
+mkdir -p "$INSTALL_DIR/data"
+ok "已安装到 $INSTALL_DIR"
+
+# 控制台（noVNC）：系统装了就直接借过来，省得用户手动拷
+if [ -d /usr/share/novnc ] && [ ! -d "$INSTALL_DIR/web/static/novnc" ]; then
+  cp -r /usr/share/novnc "$INSTALL_DIR/web/static/novnc"
+  ok "已接入 noVNC 静态资源（/usr/share/novnc）"
+fi
+
+# ---------- 3. 写配置 ----------
+json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+if [ "$UPGRADE" = "0" ]; then
+  step "生成 config.json"
+  SALT=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  HASH=$(printf '%s' "$SALT:$ADMIN_PASS" | sha256sum | awk '{print $1}')
+  umask 077
+  cat > "$CFG_PATH" <<EOF
+{
+  "listen": ":$PORT",
+  "dataDir": "$INSTALL_DIR/data",
+  "admin": {
+    "username": "admin",
+    "passwordHash": "$HASH",
+    "salt": "$SALT"
+  },
+  "pve": {
+    "name": "PVE 主机",
+    "url": "$(json_escape "$PVE_URL")",
+    "user": "$(json_escape "$PVE_USER")",
+    "password": "$(json_escape "$PVE_PASS")",
+    "tokenId": "",
+    "tokenSecret": "",
+    "insecureTLS": true
+  }
+}
+EOF
+  chmod 600 "$CFG_PATH"
+  ok "已写入 $CFG_PATH（权限 600）"
+else
+  ok "沿用现有 $CFG_PATH"
+fi
+
+# ---------- 4. systemd ----------
+step "注册系统服务"
+cat > /etc/systemd/system/$APP.service <<EOF
+[Unit]
+Description=PveKube - Proxmox VE 管理面板
+Documentation=https://gitee.com/cncsrf/PveKube
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$INSTALL_DIR
+ExecStart=$INSTALL_DIR/$APP -config $CFG_PATH
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable $APP >/dev/null 2>&1 || true
+systemctl restart $APP
+
+# 端口不是重启后立刻就在听：启动时先探一次 PVE（可能要等到超时）才开始 ListenAndServe，
+# 所以按端口轮询而不是固定 sleep，否则会对着还没起来的端口打印地址。
+LPORT=$(grep '"listen"' "$CFG_PATH" 2>/dev/null | grep -o '[0-9]\+' | head -1)
+LPORT=${LPORT:-$PORT}
+for _ in $(seq 1 20); do
+  ss -lnt 2>/dev/null | grep -q ":$LPORT " && break
+  sleep 1
+done
+if systemctl is-active --quiet $APP && ss -lnt 2>/dev/null | grep -q ":$LPORT "; then
+  ok "服务已启动并在监听 $LPORT：systemctl status $APP"
+else
+  say "${c_red}服务没起来或端口 $LPORT 没在听，看日志：journalctl -u $APP -n 30 --no-pager${c_off}"
+  exit 1
+fi
+
+# ---------- 5. 收尾 ----------
+# hostname -I 在多网卡机器上会先给 libvirt / docker 网桥的地址，取默认路由的源地址更靠谱
+IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1)
+[ -n "$IP" ] || IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+[ -n "$IP" ] || IP="<本机IP>"
+step "安装完成"
+say "  面板地址 : ${c_green}http://$IP:$LPORT${c_off}"
+if [ "$UPGRADE" = "0" ]; then
+  say "  登录账号 : admin"
+  say "  登录密码 : 你刚才设置的面板密码（不是 PVE 密码）"
+fi
+say "  配置文   : $CFG_PATH（改完 systemctl restart $APP）"
+say "  日志     : journalctl -u $APP -f"
+[ -d "$INSTALL_DIR/web/static/novnc" ] || \
+  say "\n${c_dim}提示：网页控制台需要 noVNC 静态文件。装好后执行 apt install -y novnc 再把 /usr/share/novnc 拷到 $INSTALL_DIR/web/static/novnc，或直接重跑本脚本自动接入。${c_off}"

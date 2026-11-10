@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>存储管理 - 维立方 PVE 管理面板</title>
+<link rel="stylesheet" href="style.css?v=20261110q">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<div class="navbar" id="navbar"></div>
+<div class="page">
+  <div class="breadcrumb-bar crumb-bar-flex">
+    <div class="breadcrumb">
+      <span class="breadcrumb-label"><i class="fa-solid fa-database"></i> 存储管理</span>
+    </div>
+  </div>
+
+  <!-- 存储池 -->
+  <div class="card table-card" style="margin-top:10px">
+    <div class="card-head">
+      <h3><i class="fa-solid fa-database"></i>存储池</h3>
+    </div>
+    <table class="vm-table" style="table-layout:fixed">
+      <thead><tr>
+        <th style="width:190px">存储名</th>
+        <th style="width:110px">类型</th>
+        <th style="width:280px">内容类型</th>
+        <th style="width:280px">容量使用</th>
+        <th class="col-c" style="width:110px">状态</th>
+      </tr></thead>
+      <tbody id="storeRows"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </div>
+
+  <!-- 物理磁盘 -->
+  <div class="card table-card">
+    <div class="card-head">
+      <h3><i class="fa-solid fa-hard-drive"></i>物理磁盘</h3>
+    </div>
+    <table class="vm-table" style="table-layout:fixed">
+      <thead><tr>
+        <th style="width:110px">设备</th>
+        <th style="width:230px">型号</th>
+        <th style="width:180px">序列号</th>
+        <th class="col-c" style="width:100px">容量</th>
+        <th class="col-c" style="width:90px">类型</th>
+        <th class="col-c" style="width:100px">健康</th>
+        <th class="col-c" style="width:100px">磨损度</th>
+        <th style="width:150px">用途</th>
+      </tr></thead>
+      <tbody id="diskRows"><tr><td colspan="8" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </div>
+
+  <!-- LVM / ZFS（后续） -->
+  <div class="card">
+    <div class="card-head">
+      <h3><i class="fa-solid fa-layer-group"></i>LVM / LVM-Thin / ZFS</h3>
+      <span class="tag gray">后续版本</span>
+    </div>
+    <div class="empty-state"><i class="fa-solid fa-layer-group"></i>将展示卷组、逻辑卷、Thin 池与 ZFS 池的只读视图</div>
+  </div>
+</div>
+<footer>维立方 PVE 管理面板 · PveKube</footer>
+
+<script src="api.js?v=20261110q"></script>
+<script src="app.js?v=20261110q"></script>
+<script>
+let NATIVE = '';
+function openNative() { if (NATIVE) window.open(NATIVE, '_blank', 'noopener'); }
+
+function meter(used, total) {
+  const pct = total ? Math.min(100, used / total * 100) : 0;
+  const cls = pct > 85 ? 'danger' : (pct > 65 ? 'warn' : '');
+  return `<div class="meter-row"><span class="meter"><i class="${cls}" style="width:${pct}%"></i></span>` +
+    `<span class="meter-txt">${fmtSize(used)} / ${fmtSize(total)}</span></div>`;
+}
+
+async function load() {
+  try {
+    const me = await API.get('/api/me');
+    NATIVE = me.pveUrl || '';
+    // 存储是节点本地的：只看当前节点（右上角切换节点）
+    const n = { node: me.node };
+
+    const [stores, disksRaw] = await Promise.all([
+      API.get(`/api/nodes/${n.node}/storage`),
+      API.get(`/api/nodes/${n.node}/disks`),
+    ]);
+    document.getElementById('storeRows').innerHTML = stores.map(s => `
+      <tr>
+        <td><b style="font-weight:500">${esc(s.storage)}</b></td>
+        <td class="muted">${esc(s.type)}</td>
+        <td class="muted" style="overflow:hidden;text-overflow:ellipsis">${esc((s.content || '').replace(/,/g, ' / '))}</td>
+        <td>${s.maxdisk ? meter(s.disk, s.maxdisk) : '<span class="muted">容量未知</span>'}</td>
+        <td class="col-c">${s.active && s.enabled ? '<span class="tag green">启用</span>' : '<span class="tag gray">停用</span>'}</td>
+      </tr>`).join('') || '<tr><td colspan="5" class="empty">没有存储池</td></tr>';
+
+    const disks = disksRaw || [];
+    const health = h => {
+      const v = String(h || '').toUpperCase();
+      if (v === 'PASSED' || v === 'OK') return '<span class="tag green">健康</span>';
+      if (!v || v === 'UNKNOWN') return '<span class="tag gray">未知</span>';
+      return `<span class="tag red">${esc(h)}</span>`;
+    };
+    document.getElementById('diskRows').innerHTML = disks.map(d => `
+      <tr>
+        <td class="mono">${esc(d.devpath) || '—'}</td>
+        <td class="muted" style="overflow:hidden;text-overflow:ellipsis" title="${esc(d.model)}">${esc(d.model) || '—'}</td>
+        <td class="mono muted" style="overflow:hidden;text-overflow:ellipsis" title="${esc(d.serial)}">${esc(d.serial) || '—'}</td>
+        <td class="col-c">${fmtSize(d.size)}</td>
+        <td class="col-c muted">${esc(d.type) || '—'}</td>
+        <td class="col-c">${health(d.health)}</td>
+        <td class="col-c muted">${d.wearout && d.wearout !== 'N/A' ? esc(d.wearout) + '%' : '—'}</td>
+        <td class="muted" style="overflow:hidden;text-overflow:ellipsis">${esc(d.used) || '—'}</td>
+      </tr>`).join('') || '<tr><td colspan="8" class="empty">没有物理磁盘数据（需要 SMART 工具支持）</td></tr>';
+  } catch (e) {
+    toast('磁盘数据加载失败：' + e.message, false);
+  }
+}
+load();
+</script>
+</body>
+</html>

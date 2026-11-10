@@ -1,0 +1,12 @@
+# 构建上下文瘦身：这些都不该进镜像
+data/
+config.json
+*.md
+*.log
+.git/
+.gitignore
+pvekube
+pve-panel
+pve-panel.exe
+push_*.py
+web/static/novnc/

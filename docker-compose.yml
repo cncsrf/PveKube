@@ -1,0 +1,31 @@
+# PveKube 容器编排：填好下面两个必填值，docker compose up -d 即可。
+# 首次启动会按环境变量自动生成 ./data/config.json，不用手写配置文件。
+services:
+  pvekube:
+    # 官方镜像发布后用下面这行；自己构建则改成 pvekube:local
+    image: ad80a1/pvekube:latest
+    container_name: pvekube
+    restart: unless-stopped
+    # 用宿主机网络：bridge 网络访问 PVE 的 8006 常报 no route to host
+    network_mode: host
+    volumes:
+      # config.json / ui.json / 审计日志都在这里，务必持久化
+      - ./data:/app/data
+      # 网页控制台依赖 noVNC 静态资源（宿主机装 novnc 后挂进来）；不需要控制台可删掉这行
+      - /usr/share/novnc:/app/web/static/novnc:ro
+    environment:
+      - TZ=Asia/Shanghai
+      # ---- 必填：改成自己的 PVE 地址与密码 ----
+      - PVE_URL=https://192.168.1.10:8006
+      - PVE_PASSWORD=这里的文字改成PVE的root密码
+      # ---- 面板登录密码（可选）：不填默认 admin888，登录后务必改掉 ----
+      # - PANEL_PASSWORD=admin888
+      # ---- 以下都可选 ----
+      # - PVE_USER=root@pam
+      # - PVE_NAME=PVE 主机
+      # - PVE_INSECURE=true
+      # - LISTEN=:8080
+      # - PANEL_USER=admin
+      # 改用 API Token（此时网页控制台不可用，其余功能正常）：
+      # - PVE_TOKEN_ID=root@pam!panel
+      # - PVE_TOKEN_SECRET=xxxxxxxx

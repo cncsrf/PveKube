@@ -1,0 +1,19 @@
+# 二进制与本地数据
+pve-panel
+pvekube
+pve-panel.exe
+data/
+config.json
+
+# 前端构建产物（如引入打包流程）
+web/static/novnc/
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+*.log
+.DS_Store
+nul
+
+# 内部改动流水账（含内网地址与验证数据），不随开源仓库发布
+HANDOVER.md

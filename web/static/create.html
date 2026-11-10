@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>创建虚拟机 - 维立方 PVE 管理面板</title>
+<link rel="stylesheet" href="style.css?v=20261110q">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<div class="navbar" id="navbar"></div>
+<div class="page">
+  <div style="height:14px"></div>
+  <div class="hint" style="margin:0 0 10px 2px">将创建于当前节点 <b id="targetNode">—</b>，要换节点请点右上角</div>
+
+  <div class="form-card" style="margin-top:8px">
+    <!-- ── 基本信息 ── -->
+    <div class="section-block">
+      <div class="section-title sec-bar">基本信息</div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label>虚拟机名称 <b>*</b></label>
+          <input class="form-input input-short" id="fName" placeholder="web-server-01" oninput="hintName()">
+          <div class="hint" id="nameHint">建议英文小写字母 / 数字 / 横线</div>
+        </div>
+        <div class="form-group">
+          <label>VMID</label>
+          <input class="form-input input-short" id="fVmid" placeholder="留空自动分配">
+          <div class="hint">默认取当前最大 ID +1</div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>标签</label>
+        <input class="form-input input-short" id="fTags" placeholder="app,prod">
+        <div class="hint">多个标签用英文逗号分隔</div>
+      </div>
+    </div>
+
+    <!-- ── 操作系统 ── -->
+    <div class="section-block">
+      <div class="section-title sec-bar">操作系统</div>
+      <div class="source-tabs">
+        <div class="source-tab active" data-src="iso" onclick="switchSource('iso')">光盘镜像</div>
+        <div class="source-tab" data-src="template" onclick="switchSource('template')">模板镜像<span class="tab-badge">待开发</span></div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label>操作系统类型</label>
+          <select class="form-input input-short" id="fOs">
+            <option value="l26">Linux 6.x / 2.6+ 内核</option>
+            <option value="win11">Windows 11 / Server 2022+</option>
+            <option value="win2022">Windows Server 2016-2022</option>
+            <option value="win10">Windows 10</option>
+            <option value="other">其它</option>
+          </select>
+          <div class="hint">影响虚拟硬件的默认优化项</div>
+        </div>
+        <div class="form-group" id="isoGroup">
+          <label>镜像文件</label>
+          <select class="form-input input-short" id="fIso" onchange="isoHintText()"><option value="">不挂载光驱</option></select>
+          <div class="hint" id="isoHint">镜像不足？前往 <a href="iso.html">镜像管理</a> 上传</div>
+        </div>
+        <div class="form-group" id="tplGroup" style="display:none">
+          <label>模板镜像（qcow2 / img / vmdk）</label>
+          <select class="form-input input-short" id="fTemplate"><option value="">暂无模板镜像</option></select>
+          <div class="hint">导入后直接作为系统盘，开机即已装好系统</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 硬件配置 ── -->
+    <div class="section-block">
+      <div class="section-title sec-bar">硬件配置</div>
+      <div class="hardware-config-wrapper">
+        <div class="config-row">
+          <div class="config-label">CPU</div>
+          <div class="slider-area">
+            <input type="range" class="range-slider" id="cpuSlider" min="1" max="64" step="1" value="2">
+            <span class="slider-value-tip" id="cpuTip">2</span>
+          </div>
+          <div class="input-block"><input type="number" class="num-input" id="cpuInput" min="1" max="64" value="2"><span class="unit">核</span></div>
+        </div>
+        <div class="config-row">
+          <div class="config-label">内存</div>
+          <div class="slider-area">
+            <input type="range" class="range-slider" id="memSlider" min="1" max="128" step="1" value="2">
+            <span class="slider-value-tip" id="memTip">2</span>
+          </div>
+          <div class="input-block"><input type="number" class="num-input" id="memInput" min="1" max="128" value="2"><span class="unit">GB</span></div>
+        </div>
+        <div class="config-row">
+          <div class="config-label">系统盘</div>
+          <div class="slider-area">
+            <input type="range" class="range-slider" id="diskSlider" min="1" max="500" step="1" value="32">
+            <span class="slider-value-tip" id="diskTip">32</span>
+          </div>
+          <div class="input-block"><input type="number" class="num-input" id="diskInput" min="1" max="500" value="32"><span class="unit">GB</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 高级配置（默认折叠） ── -->
+    <div class="section-block">
+      <div class="section-title adv-toggle" id="advToggle" onclick="toggleAdv()">
+        高级配置 <i class="fa-solid fa-caret-right adv-arrow"></i>
+        <span class="sec-extra">固件、机型、存储、网络、Agent</span>
+      </div>
+      <div class="adv-panel" id="advPanel">
+        <div class="adv-inner">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>固件</label>
+              <select class="form-input input-short" id="fBios" onchange="onBiosChange()">
+                <option value="seabios">SeaBIOS（传统，兼容性好）</option>
+                <option value="ovmf">OVMF（UEFI，新系统推荐）</option>
+              </select>
+              <div class="hint">选 UEFI 会自动使用 q35 机型并创建 EFI 磁盘</div>
+            </div>
+            <div class="form-group">
+              <label>机型</label>
+              <select class="form-input input-short" id="fMachine">
+                <option value="">默认（i440fx）</option>
+                <option value="q35">q35</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>磁盘存储</label>
+              <select class="form-input input-short" id="fStorage"></select>
+              <div class="hint">仅列出可创建磁盘镜像的存储</div>
+            </div>
+            <div class="form-group">
+              <label>网络桥接</label>
+              <select class="form-input input-short" id="fBridge"><option value="vmbr0">vmbr0（默认）</option></select>
+              <div class="hint">网卡模型固定 VirtIO（半虚拟化）</div>
+            </div>
+            <div class="form-group">
+              <label>开机自启</label>
+              <select class="form-input input-short" id="fOnboot">
+                <option value="1">开启（宿主机重启后自动开机）</option>
+                <option value="">关闭</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>QEMU Guest Agent</label>
+              <select class="form-input input-short" id="fAgent">
+                <option value="1" selected>开启（默认，推荐：显示 IP、安全关机）</option>
+                <option value="">关闭</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-foot">
+      <div class="actions">
+        <button class="btn-sm primary" id="btnCreate" onclick="doCreate()"><i class="fa-solid fa-check"></i>创建虚拟机</button>
+        <span class="err" id="formErr" style="margin-left:14px"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 创建进度 -->
+  <div class="card" id="taskCard" style="display:none">
+    <div class="card-head"><h3><i class="fa-solid fa-list-check"></i>创建进度</h3></div>
+    <div id="taskInfo" style="font-size:.85rem;line-height:2">任务下发中…</div>
+    <div class="progress" style="margin-top:10px"><i id="taskBar" class="blue" style="width:10%"></i></div>
+  </div>
+</div>
+<footer>维立方 PVE 管理面板 · PveKube</footer>
+
+<script src="api.js?v=20261110q"></script>
+<script src="app.js?v=20261110q"></script>
+<script>
+let NODE = '';
+let ISO_COUNT = 0;   // 可用镜像数：为 0 时提示去镜像管理上传
+
+/* 滑块轨道双色填充 + 悬浮气泡（算法同 KVM create：拇指 16px，两端各留 8px） */
+function paintSlider(r) {
+  const min = +r.min || 0, max = +r.max || 100, v = +r.value;
+  const pct = max > min ? (v - min) / (max - min) * 100 : 0;
+  r.style.background = `linear-gradient(to right,#60a5fa 0%,#60a5fa ${pct}%,#f0f9ff ${pct}%,#f0f9ff 100%)`;
+  const tip = document.getElementById(r.id.replace('Slider', 'Tip'));
+  if (tip) {
+    tip.textContent = v;
+    tip.style.left = (8 + (r.clientWidth - 16) * pct / 100) + 'px';
+  }
+}
+
+/* 滑块 <-> 数字框双向同步 */
+function bindSlider(rangeId, numId) {
+  const r = document.getElementById(rangeId), n = document.getElementById(numId);
+  const clamp = v => Math.max(+r.min, Math.min(+r.max, Math.round(+v || +r.min)));
+  r.addEventListener('input', () => { n.value = r.value; paintSlider(r); });
+  n.addEventListener('input', () => { if (n.value !== '') { r.value = clamp(n.value); paintSlider(r); } });
+  n.addEventListener('blur', () => { n.value = clamp(n.value); r.value = n.value; paintSlider(r); });
+  paintSlider(r);
+}
+window.addEventListener('resize', () => document.querySelectorAll('.range-slider').forEach(paintSlider));
+
+(async () => {
+  bindSlider('cpuSlider', 'cpuInput');
+  bindSlider('memSlider', 'memInput');
+  bindSlider('diskSlider', 'diskInput');
+
+  try {
+    // 建在哪台由右上角的「当前节点」决定，页面不再提供节点选择
+    const me = await API.get('/api/me');
+    NODE = me.node || '';
+    const tn = document.getElementById('targetNode');
+    if (tn) tn.textContent = NODE || '未知节点';
+  } catch (e) { }
+
+  try {
+    const isos = await API.get('/api/iso') || [];
+    ISO_COUNT = isos.length;
+    document.getElementById('fIso').innerHTML =
+      '<option value="">不挂载光驱</option>' +
+      isos.map(i => `<option value="${esc(i.volid)}">${esc(i.filename || i.volid)}（${fmtSize(i.size)}）</option>`).join('');
+    isoHintText();
+  } catch (e) { }
+
+  /* 模板镜像（qcow2 / img / vmdk）：后端待接入 qm importdisk，接口就绪后在此填充
+     API.get('/api/templates') → [{ name, volid, size }] */
+
+  try {
+    const stores = await API.get(`/api/nodes/${NODE}/storage`) || [];
+    const ok = stores.filter(s => s.enabled && s.active && (s.content || '').includes('images'));
+    document.getElementById('fStorage').innerHTML =
+      ok.map(s => `<option value="${esc(s.storage)}">${esc(s.storage)}（${esc(s.type)}）</option>`).join('') || '<option value="">无可用存储</option>';
+  } catch (e) { }
+})();
+
+function switchSource(src) {
+  document.querySelectorAll('.source-tab').forEach(t => t.classList.toggle('active', t.dataset.src === src));
+  const isTpl = src === 'template';
+  document.getElementById('isoGroup').style.display = isTpl ? 'none' : '';
+  document.getElementById('tplGroup').style.display = isTpl ? '' : 'none';
+  if (!isTpl) isoHintText();
+}
+
+/* 没有镜像时直接把上传入口给出来；不挂载光驱 = 建一台空壳机，稍后自己挂安装介质 */
+function isoHintText() {
+  const el = document.getElementById('isoHint');
+  if (!ISO_COUNT) {
+    el.innerHTML = '暂无镜像？前往 <a href="iso.html">镜像管理</a> 上传';
+  } else if (document.getElementById('fIso').value) {
+    el.innerHTML = '开机后从该镜像引导安装系统';
+  } else {
+    el.innerHTML = '未选镜像将创建空白系统盘，开机后需自行挂载安装介质';
+  }
+}
+
+function toggleAdv() {
+  document.getElementById('advToggle').classList.toggle('open');
+  document.getElementById('advPanel').classList.toggle('open');
+}
+
+function hintName() {
+  const v = document.getElementById('fName').value.trim();
+  const el = document.getElementById('nameHint');
+  const bad = /[^a-zA-Z0-9\-_.]/.test(v);
+  el.textContent = !v ? '建议英文小写字母 / 数字 / 横线' : (bad ? '包含中文或特殊字符，PVE 允许但不建议' : '名称可用');
+  el.style.color = bad ? '#f59e0b' : '';
+}
+
+function onBiosChange() {
+  if (document.getElementById('fBios').value === 'ovmf') document.getElementById('fMachine').value = 'q35';
+}
+
+async function doCreate() {
+  const err = document.getElementById('formErr');
+  err.textContent = '';
+  const src = document.querySelector('.source-tab.active').dataset.src;
+  if (src === 'template') {
+    err.textContent = '模板镜像安装待后端支持（qm importdisk 导入后挂为系统盘），请先选「光盘镜像」';
+    return;
+  }
+  const req = {
+    name: document.getElementById('fName').value.trim(),
+    vmid: parseInt(document.getElementById('fVmid').value) || 0,
+    cores: parseInt(document.getElementById('cpuInput').value) || 0,
+    memoryMB: (parseInt(document.getElementById('memInput').value) || 0) * 1024,
+    diskGB: parseInt(document.getElementById('diskInput').value) || 0,
+    storage: document.getElementById('fStorage').value,
+    iso: src === 'iso' ? document.getElementById('fIso').value : '',
+    bridge: document.getElementById('fBridge').value,
+    ostype: document.getElementById('fOs').value,
+    bios: document.getElementById('fBios').value,
+    machine: document.getElementById('fMachine').value,
+    tags: document.getElementById('fTags').value.trim(),
+    onboot: !!document.getElementById('fOnboot').value,
+    agent: !!document.getElementById('fAgent').value,
+  };
+  if (!req.name) { err.textContent = '请填写虚拟机名称'; return; }
+  if (!req.cores || !req.memoryMB || !req.diskGB) { err.textContent = 'CPU / 内存 / 磁盘大小必须为正数'; return; }
+
+  const btn = document.getElementById('btnCreate');
+  btn.disabled = true; btn.innerHTML = '创建中…';
+  try {
+    const res = await API.post('/api/vms', req);
+    showTask(res.upid, res.vmid, true);
+  } catch (e) {
+    err.textContent = e.message;
+    btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-check"></i>创建虚拟机';
+  }
+}
+
+function showTask(upid, vmid, autoStart) {
+  document.getElementById('taskCard').style.display = '';
+  const info = document.getElementById('taskInfo');
+  const bar = document.getElementById('taskBar');
+  const b64 = btoa(unescape(encodeURIComponent(upid))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let pct = 10;
+  const timer = setInterval(async () => {
+    pct = Math.min(90, pct + 8);
+    bar.style.width = pct + '%';
+    try {
+      const t = await API.get(`/api/tasks/${b64}/status`);
+      if (t.status === 'running') { info.textContent = '创建中…（' + (t.description || upid) + '）'; return; }
+      clearInterval(timer);
+      if (t.exitstatus && String(t.exitstatus).includes('OK')) {
+        info.innerHTML = '虚拟机 vm ' + vmid + ' 创建成功';
+        bar.style.width = '100%'; bar.className = 'green';
+        if (autoStart) {
+          info.textContent += '，自动开机中…';
+          try { await API.post(`/api/vms/${vmid}/start`); } catch (e) { }
+        }
+        setTimeout(() => location.href = 'vm-detail.html?vmid=' + vmid, 1500);
+      } else {
+        info.textContent = '创建失败：' + (t.exitstatus || '未知错误');
+        bar.className = 'red';
+        document.getElementById('btnCreate').disabled = false;
+        document.getElementById('btnCreate').innerHTML = '<i class="fa-solid fa-check"></i>重新提交';
+      }
+    } catch (e) { /* 轮询失败下次再试 */ }
+  }, 1500);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>节点概览 - 维立方 PVE 管理面板</title>
+<link rel="stylesheet" href="style.css?v=20261110q">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<div class="navbar" id="navbar"></div>
+<div class="page">
+  <!-- 面包屑：白卡 + 左侧标题（与 vm-detail.html 同款） -->
+  <div class="breadcrumb-bar crumb-bar-flex">
+    <div class="breadcrumb">
+      <span class="breadcrumb-label"><i class="fa-solid fa-server"></i> 节点概览</span>
+    </div>
+  </div>
+
+  <!-- 当前实例 -->
+  <div class="card" style="margin-top:10px">
+    <div class="card-head">
+      <h3><i class="fa-solid fa-plug-circle-check"></i>当前实例</h3>
+      <span class="status-badge running"><i class="dot"></i>已连接</span>
+    </div>
+    <div class="kv-grid" style="grid-template-columns:1fr 1fr" id="instInfo">
+      <div class="kv"><span class="k">加载中…</span></div>
+    </div>
+  </div>
+
+  <!-- 节点列表 -->
+  <div class="card table-card">
+    <div class="card-head">
+      <h3><i class="fa-solid fa-hard-drive"></i>节点列表</h3>
+      <span class="head-extra">容量来自 cluster/resources 实时数据</span>
+    </div>
+    <table class="vm-table" style="table-layout:fixed">
+      <thead><tr>
+        <th style="width:11%">节点</th>
+        <th class="col-c" style="width:7%">状态</th>
+        <th class="col-c" style="width:10%">IP 地址</th>
+        <th class="col-c" style="width:7%">PVE 版本</th>
+        <th class="col-c" style="width:9%">CPU</th>
+        <th class="col-c" style="width:18%">内存</th>
+        <th class="col-c" style="width:18%">磁盘</th>
+        <th class="col-c" style="width:8%">运行时间</th>
+        <th class="col-c" style="width:12%">操作</th>
+      </tr></thead>
+      <tbody id="nodeRows"><tr><td colspan="9" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+<footer>维立方 PVE 管理面板 · PveKube</footer>
+
+<script src="api.js?v=20261110q"></script>
+<script src="app.js?v=20261110q"></script>
+<script>
+// 面板未实现的节点级能力统一引导到 PVE 原生面板
+let NATIVE_URL = '';
+let CUR = '';
+// 原生面板：按该节点自己的 IP 打开，不要统一跳入口节点（切到 78 时点开却是 92）
+function openNative(ip) {
+  const base = NATIVE_URL || '';
+  if (!base) return;
+  let port = '8006';
+  try { port = new URL(base).port || '8006'; } catch (e) { }
+  const host = ip || (() => { try { return new URL(base).hostname; } catch (e) { return ''; } })();
+  if (!host) return;
+  window.open('https://' + host + ':' + port + '/', '_blank', 'noopener');
+}
+
+/* 容量条：固定条宽 + 定宽文字（vw 类不再用 flex:1，避免与相邻列挤压重叠） */
+function meter(used, total) {
+  const pct = total ? Math.min(100, used / total * 100) : 0;
+  const cls = pct > 85 ? 'danger' : (pct > 65 ? 'warn' : '');
+  return `<div class="meter-row"><span class="meter"><i class="${cls}" style="width:${pct}%"></i></span>` +
+    `<span class="meter-txt">${fmtSize(used)} / ${fmtSize(total)}</span></div>`;
+}
+
+async function load() {
+  try {
+    const me = await API.get('/api/me');
+    NATIVE_URL = me.pveUrl || '';
+    CUR = me.node || '';
+    const nodeCount = (me.nodes || []).length;
+    document.getElementById('instInfo').innerHTML = `
+      <div class="kv"><span class="k">实例名称</span><span class="v">${esc(me.instance)}</span></div>
+      <div class="kv"><span class="k">登录用户</span><span class="v">${esc(me.username)}</span></div>
+      <div class="kv"><span class="k">API 地址</span><span class="v">${esc(me.pveUrl) || '—'}</span></div>
+      <div class="kv"><span class="k">工作模式</span><span class="v">${nodeCount > 1 ? '集群模式（' + nodeCount + ' 节点）' : '单机模式'}</span></div>
+      <div class="kv"><span class="k">当前节点</span><span class="v">${esc(CUR) || '—'}${me.nodeIp ? ' · ' + esc(me.nodeIp) : ''}</span></div>`;
+
+    const nodes = await API.get('/api/nodes');
+    document.getElementById('nodeRows').innerHTML = nodes.map(n => `
+      <tr>
+        <td><a class="vm-name" href="vms.html" title="${esc(n.node)}">${esc(n.node)}</a>${n.node === CUR ? ' <span class="tag-current">当前</span>' : ''}</td>
+        <td class="col-c">${n.status === 'online' ? '<span class="status-badge running"><i class="dot"></i>在线</span>' : '<span class="status-badge offline"><i class="dot"></i>离线</span>'}</td>
+        <td class="col-c">${esc(n.ip) || '—'}</td>
+        <td class="col-c">${esc(n.pveVersion) || '—'}</td>
+        <td class="col-c">${fmtPct(n.cpu)}<span class="muted" style="font-size:12px;margin-left:4px">/ ${n.maxcpu} 核</span></td>
+        <td class="col-c">${meter(n.mem, n.maxmem)}</td>
+        <td class="col-c">${meter(n.disk, n.maxdisk)}</td>
+        <td class="col-c">${fmtUptime(n.uptime)}</td>
+        <td class="col-c">
+          ${n.node === CUR ? '<span class="muted" style="font-size:12.5px">当前节点</span>'
+            : `<button class="btn-sm primary" onclick="switchNode('${n.node}', CUR)">切换节点</button>`}
+          <button class="btn-sm" style="margin-left:6px" onclick="openNative('${esc(n.ip)}')"><i class="fa-solid fa-arrow-up-right-from-square"></i>原生面板</button>
+        </td>
+      </tr>`).join('') || '<tr><td colspan="9" class="empty">没有节点数据</td></tr>';
+  } catch (e) {
+    toast('节点数据加载失败：' + e.message, false);
+  }
+}
+load();
+</script>
+</body>
+</html>

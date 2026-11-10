@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>登录 - 维立方 PVE 管理面板</title>
+<link rel="stylesheet" href="style.css?v=20261110q">
+<style>
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(135deg,#1e5fd6 0%,#2f7bf0 55%,#5aa2f8 100%)}
+.login-card{background:#fff;border-radius:14px;box-shadow:0 20px 60px rgba(10,40,100,.35);width:400px;padding:40px 38px}
+.login-card h1{font-size:20px;margin-bottom:6px;display:flex;align-items:center;gap:10px}
+.login-card .sub{color:var(--text-3);font-size:13px;margin-bottom:28px}
+.login-card .form-item{margin-bottom:16px}
+.login-card .form-item input{width:100%}
+.login-card .btn{width:100%;justify-content:center;padding:10px;font-size:14px;margin-top:8px}
+.login-tip{margin-top:18px;font-size:12px;color:var(--text-3);text-align:center;line-height:1.7}
+.err{color:#dc2626;font-size:12px;min-height:16px;margin-bottom:6px}
+</style>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card">
+    <h1><svg viewBox="0 0 24 24" width="24" height="24" fill="none"><rect x="3" y="3" width="8" height="8" rx="2" fill="#2569e8"/><rect x="13" y="3" width="8" height="8" rx="2" fill="#2569e8" opacity=".5"/><rect x="3" y="13" width="8" height="8" rx="2" fill="#2569e8" opacity=".5"/><rect x="13" y="13" width="8" height="8" rx="2" fill="#2569e8"/></svg><span id="siteName">维立方 PVE 管理面板</span></h1>
+    <div class="sub">轻量 · 开源 · 更符合国人使用习惯的 Proxmox VE 控制台</div>
+    <div class="form-item"><label>用户名</label><input id="user" autocomplete="username"></div>
+    <div class="form-item"><label>密码</label><input id="pass" type="password" autocomplete="current-password"></div>
+    <div class="err" id="err"></div>
+    <button class="btn primary" id="btn">登 录</button>
+    <div class="login-tip">登录成功后可查看与操作已纳管的 PVE 主机<br>所有操作均会记录审计日志</div>
+  </div>
+</div>
+<script src="api.js?v=20261110q"></script>
+<script>
+const btn = document.getElementById('btn');
+async function doLogin() {
+  const u = document.getElementById('user').value.trim();
+  const p = document.getElementById('pass').value;
+  if (!u || !p) { document.getElementById('err').textContent = '请输入用户名和密码'; return; }
+  btn.disabled = true; btn.textContent = '登录中…';
+  try {
+    await API.post('/api/login', { username: u, password: p });
+    location.href = 'index.html';
+  } catch (e) {
+    document.getElementById('err').textContent = e.message;
+    btn.disabled = false; btn.textContent = '登 录';
+  }
+}
+btn.onclick = doLogin;
+document.getElementById('pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+// 已登录直接进首页
+API.get('/api/me').then(() => location.href = 'index.html').catch(() => {});
+// 站点名称/页脚可在「系统配置」里改，登录页也跟上
+API.get('/api/siteinfo').then(si => {
+  if (!si) return;
+  if (si.siteName) {
+    document.getElementById('siteName').textContent = si.siteName;
+    document.title = '登录 - ' + si.siteName;
+  }
+  if (si.footer) {
+    const tip = document.querySelector('.login-tip');
+    if (tip) tip.innerHTML = '登录成功后可查看与操作已纳管的 PVE 主机<br>' + si.footer;
+  }
+}).catch(() => {});
+</script>
+</body>
+</html>

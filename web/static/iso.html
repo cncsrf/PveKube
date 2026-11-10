@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>镜像管理 - 维立方 PVE 管理面板</title>
+<link rel="stylesheet" href="style.css?v=20261110q">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<div class="navbar" id="navbar"></div>
+<div class="page">
+  <div class="breadcrumb-bar crumb-bar-flex" style="margin-bottom:16px">
+    <div class="breadcrumb">
+      <span class="breadcrumb-label"><i class="fa-solid fa-compact-disc"></i> 镜像管理</span>
+    </div>
+  </div>
+
+  <div class="iso-layout">
+    <!-- 左：上传 -->
+    <div class="card iso-upload-card">
+      <div class="card-head">
+        <h3><i class="fa-solid fa-cloud-arrow-up"></i>上传镜像</h3>
+        <span class="head-extra">.iso / .img</span>
+      </div>
+      <div class="card-body">
+        <div class="iso-drop" id="dropZone">
+          <p>点击或拖拽文件到此处</p>
+          <div class="hint">支持 .iso / .img，直接写入 PVE 存储</div>
+          <div style="margin-top:12px"><button class="btn-outline-sm" type="button" style="padding:7px 16px;font-size:12px">选择文件</button></div>
+        </div>
+        <!-- input 必须放在 dropZone 之外：程序化 click 会冒泡回 dropZone 造成死循环 -->
+        <input type="file" id="fileInput" accept=".iso,.img" style="display:none"
+               onchange="uploadFile(this.files[0]); this.value=''">
+
+        <div class="iso-field">
+          <label for="fTarget">目标存储</label>
+          <select id="fTarget"><option value="local">local</option></select>
+        </div>
+
+        <div id="uploadCard" style="display:none">
+          <div class="iso-prog-head"><span id="upName">—</span><span id="upPct">0%</span></div>
+          <div class="progress"><i id="upBar" class="blue" style="width:0%"></i></div>
+          <div class="hint" id="upHint" style="margin-top:8px">上传中，请勿关闭页面…</div>
+        </div>
+
+        <div class="iso-tip">
+          <i class="fa-solid fa-circle-info"></i>
+          上传先经面板中转再写入 PVE，大文件请在网络稳定时进行；进度到 100% 后仍需等待写入完成。
+        </div>
+      </div>
+    </div>
+
+    <!-- 右：列表 -->
+    <div class="card table-card">
+      <div class="table-toolbar">
+        <div class="search-box">
+          <i class="fa-solid fa-magnifying-glass" style="color:#94a3b8;font-size:.85rem"></i>
+          <input type="text" id="kw" placeholder="按名称搜索" oninput="render()">
+        </div>
+        <div class="toolbar-right">
+          <select id="fStore" onchange="render()"><option value="">全部存储</option></select>
+        </div>
+      </div>
+      <table class="vm-table" style="table-layout:fixed">
+        <thead><tr>
+          <th style="width:34%">镜像名称</th>
+          <th class="col-c" style="width:9%">格式</th>
+          <th class="col-c" style="width:12%">大小</th>
+          <th class="col-c" style="width:13%">存储</th>
+          <th class="col-c" style="width:16%">上传时间</th>
+          <th class="col-c" style="width:16%">操作</th>
+        </tr></thead>
+        <tbody id="isoRows"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+      </table>
+      <div class="card-foot">
+        <span id="isoFoot" style="float:left;padding-left:10px;color:#94a3b8;font-size:.8rem"></span>
+        <a href="disks.html">查看存储容量 »</a>
+      </div>
+    </div>
+  </div>
+</div>
+<footer>维立方 PVE 管理面板 · PveKube</footer>
+
+<script src="api.js?v=20261110q"></script>
+<script src="app.js?v=20261110q"></script>
+<script>
+let ISOS = [];
+
+async function load() {
+  try {
+    ISOS = await API.get('/api/iso') || [];
+  } catch (e) {
+    toast('读取镜像列表失败：' + e.message, false);
+    ISOS = [];
+  }
+  const stores = [...new Set(ISOS.map(i => i.storage))];
+  document.getElementById('fStore').innerHTML =
+    '<option value="">全部存储</option>' + stores.map(s => `<option>${s}</option>`).join('');
+  const tgt = document.getElementById('fTarget');
+  const keep = tgt.value;
+  tgt.innerHTML = (stores.length ? stores : ['local'])
+    .map(s => `<option value="${s}">${s}</option>`).join('');
+  if (keep) tgt.value = keep;
+  refreshSummary();
+  render();
+}
+
+function refreshSummary() {
+  const total = ISOS.reduce((a, b) => a + (b.size || 0), 0);
+  const stores = new Set(ISOS.map(i => i.storage)).size;
+  document.getElementById('isoFoot').textContent =
+    `共 ${ISOS.length} 个镜像 · 占用 ${fmtSize(total)} · ${stores} 个存储`;
+}
+
+/* 格式取自文件扩展名：xxx.iso → ISO，xxx.img → IMG */
+function isoFormat(i) {
+  const n = i.filename || i.volid || '';
+  const m = n.match(/\.([A-Za-z0-9]+)$/);
+  return m ? m[1].toUpperCase() : '—';
+}
+
+function render() {
+  const kw = (document.getElementById('kw').value || '').toLowerCase();
+  const store = document.getElementById('fStore').value;
+  const rows = ISOS.filter(i => (!kw || i.volid.toLowerCase().includes(kw)) && (!store || i.storage === store));
+  document.getElementById('isoRows').innerHTML = rows.map(i => `
+    <tr>
+      <td class="mono" style="overflow:hidden;text-overflow:ellipsis" title="${esc(i.volid)}">${esc(i.filename || i.volid)}</td>
+      <td class="col-c">${isoFormat(i)}</td>
+      <td class="col-c muted">${fmtSize(i.size)}</td>
+      <td class="col-c mono muted">${esc(i.storage)}</td>
+      <td class="col-c muted">${i.ctime ? fmtTime(i.ctime).slice(0, 10) : '—'}</td>
+      <td class="col-c"><div class="row-actions">
+        <button class="act act-danger" data-volid="${esc(i.volid)}">删除</button>
+      </div></td>
+    </tr>`).join('') || '<tr><td colspan="6" class="empty">没有匹配的镜像</td></tr>';
+}
+
+/* ===== 上传：点击 / 拖拽 ===== */
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+dropZone.addEventListener('click', () => fileInput.click());
+['dragenter', 'dragover'].forEach(ev => dropZone.addEventListener(ev, e => {
+  e.preventDefault(); e.stopPropagation(); dropZone.classList.add('dragover');
+}));
+['dragleave', 'drop'].forEach(ev => dropZone.addEventListener(ev, e => {
+  e.preventDefault(); e.stopPropagation(); dropZone.classList.remove('dragover');
+}));
+dropZone.addEventListener('drop', e => {
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) uploadFile(f);
+});
+
+function uploadFile(file) {
+  if (!file) return;
+  if (!/\.(iso|img)$/i.test(file.name)) { toast('仅支持 .iso / .img 文件', false); return; }
+  const card = document.getElementById('uploadCard');
+  card.style.display = '';
+  document.getElementById('upName').textContent = `${file.name}（${fmtSize(file.size)}）`;
+  document.getElementById('upPct').textContent = '0%';
+  document.getElementById('upBar').style.width = '0%';
+  document.getElementById('upBar').classList.remove('wait');
+  document.getElementById('upBar').classList.add('blue');
+  document.getElementById('upHint').textContent = '上传中，请勿关闭页面…';
+
+  const fd = new FormData();
+  fd.append('storage', document.getElementById('fTarget').value || 'local');
+  fd.append('filename', file, file.name);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/iso/upload');
+  xhr.upload.onprogress = e => {
+    if (!e.lengthComputable) return;
+    const pct = Math.round(e.loaded / e.total * 100);
+    document.getElementById('upPct').textContent = pct + '%';
+    document.getElementById('upBar').style.width = pct + '%';
+    if (pct >= 100) {
+      // 浏览器传完只是"到了面板"，面板还要转发给 PVE，这段没有真实进度
+      document.getElementById('upPct').textContent = '写入中…';
+      document.getElementById('upBar').classList.remove('blue');
+      document.getElementById('upBar').classList.add('wait');
+      document.getElementById('upHint').textContent = '文件已传到面板，正在写入 PVE 存储，请稍候…';
+    }
+  };
+  xhr.onload = () => {
+    if (xhr.status === 200) {
+      toast('镜像上传成功');
+      document.getElementById('upHint').textContent = '上传成功';
+      setTimeout(() => location.reload(), 1200);
+    } else {
+      let msg = 'HTTP ' + xhr.status;
+      try { msg = JSON.parse(xhr.responseText).msg || msg; } catch (e) { }
+      toast('上传失败：' + msg, false);
+      document.getElementById('upHint').textContent = '上传失败：' + msg;
+      document.getElementById('upBar').classList.remove('wait');
+      document.getElementById('upBar').classList.add('blue');
+    }
+  };
+  xhr.onerror = () => {
+    toast('网络错误，上传中断', false);
+    document.getElementById('upHint').textContent = '网络错误，上传中断';
+  };
+  xhr.send(fd);
+}
+
+async function delIso(volid) {
+  if (!await confirmAction(`确认删除镜像「${volid}」？删除后不可恢复。`)) return;
+  try {
+    await API.req('DELETE', '/api/iso?volid=' + encodeURIComponent(volid));
+    toast('镜像已删除');
+    ISOS = ISOS.filter(i => i.volid !== volid);
+    refreshSummary(); render();
+  } catch (e) { toast(e.message, false); }
+}
+
+// 删除按钮走事件委托：volid 里有引号/特殊字符时不会破坏内联 onclick
+document.getElementById('isoRows').addEventListener('click', e => {
+  const btn = e.target.closest('[data-volid]');
+  if (btn) delIso(btn.dataset.volid);
+});
+
+load();
+</script>
+</body>
+</html>

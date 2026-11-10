@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>虚机列表 - 维立方 PVE 管理面板</title>
+<link rel="stylesheet" href="style.css?v=20261110q">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<div class="navbar" id="navbar"></div>
+<div class="page">
+  <div class="breadcrumb-bar crumb-bar-flex" style="margin-bottom:10px">
+    <div class="breadcrumb">
+      <span class="breadcrumb-label"><i class="fa-solid fa-computer"></i> 虚机列表</span>
+    </div>
+  </div>
+
+  <div class="card table-card">
+    <!-- 工具条：搜索框 + 全部状态 + 创建 + 批量操作（对齐 KVM vm-list 的 table-toolbar） -->
+    <div class="table-toolbar">
+      <div class="search-box">
+        <i class="fa-solid fa-search" style="color:#94a3b8"></i>
+        <input type="text" id="searchInput" placeholder="名称 / IP / 节点" oninput="page=1;render()">
+      </div>
+      <div class="toolbar-right">
+        <select id="fStatus" onchange="page=1;render()">
+          <option value="">全部状态</option><option value="running">运行中</option><option value="stopped">已关机</option>
+        </select>
+        <a class="btn-outline-sm primary" href="create.html">创建虚拟机</a>
+        <button class="btn-outline-sm" id="batchModeBtn" onclick="toggleBatchMode()"><i class="fa-solid fa-check-double"></i> 批量操作</button>
+      </div>
+    </div>
+
+    <!-- 批量操作条（对齐 KVM vm-list 的 batch-bar，进入批量模式后显示） -->
+    <div class="batch-bar" id="batchBar">
+      <span class="batch-count" id="batchCount">已选 0 台</span>
+      <div class="batch-actions">
+        <button class="batch-btn batch-btn-start" onclick="batchAction('start')"><i class="fa-solid fa-play"></i> 批量开机</button>
+        <button class="batch-btn batch-btn-stop" onclick="batchAction('stop')"><i class="fa-solid fa-stop"></i> 批量关机</button>
+        <button class="batch-btn batch-btn-delete" onclick="batchDelete()"><i class="fa-solid fa-trash"></i> 批量删除</button>
+      </div>
+      <button class="batch-btn batch-btn-cancel" onclick="toggleBatchMode()">取消</button>
+    </div>
+
+    <div style="overflow-x:auto">
+    <table class="vm-table">
+      <thead><tr id="tableHeader"></tr></thead>
+      <tbody id="vmRows"><tr><td colspan="10" class="empty">加载中…</td></tr></tbody>
+    </table>
+    </div>
+    <!-- 分页：共 N 条 / 上一页 / X / Y / 下一页 / 条数（对齐 KVM vm-list 的 pagination） -->
+    <div class="pagination" id="paginationArea"></div>
+  </div>
+</div>
+<footer>维立方 PVE 管理面板 · PveKube</footer>
+
+<script src="api.js?v=20261110q"></script>
+<script src="app.js?v=20261110q"></script>
+<script>
+let ALL = [], EXTRAS = {}, selected = new Set(), batchMode = false, page = 1, PAGE = 20;
+const gb = b => Math.round((b || 0) / 1073741824);
+
+/* 表头：ID / 虚拟机名称 / 状态 / 归属节点 / 配置 / CPU内存使用率 / 磁盘 / IP / 操作系统 / 操作（同 KVM） */
+const COLS = ['虚拟机名称', '状态', '归属节点', '配置', 'CPU/内存使用率', '磁盘(GB)', 'IP地址', '操作系统', '操作'];
+/* 列宽：照 KVM vm-list 实测值；CPU 列加宽 18px 以容纳 70px 进度条
+   IP / 操作系统列（内容多为「未启用 Agent」这类短文本）各收窄，让位给名称与操作 */
+/* 列宽：名称列只需容纳常见 VM 名，过宽会让「名称→状态」之间出现大片空白 */
+const COL_W = { '虚拟机名称': 210, '状态': 100, '归属节点': 120, '配置': 90, 'CPU/内存使用率': 176,
+                '磁盘(GB)': 95, 'IP地址': 115, '操作系统': 145, '操作': 190 };
+
+(async () => {
+  ALL = await API.get('/api/vms');
+  render();
+  // 异步补充 IP / OS（Guest Agent）
+  try {
+    EXTRAS = await API.get('/api/vms/extras') || {};
+    render();
+  } catch (e) { /* agent 信息不可用不影响列表 */ }
+})();
+
+/* CPU/内存使用率：双行迷你条，标签 “X% CPU” / “Y% 内存”（对齐 KVM vm-list）
+   关机显示 0%；运行中但拿不到内存数据显示「未知」；数字格式同 KVM（0→0，<1→2位，<10→1位，否则整数） */
+function usageCell(v) {
+  const running = v.status === 'running';
+  const cpu = running ? Math.min(100, (v.cpu || 0) * 100) : 0;
+  const hasMem = running && v.maxmem > 0 && v.mem != null;
+  const mem = hasMem ? Math.min(100, v.mem / v.maxmem * 100) : 0;
+  const num = n => n === 0 ? '0' : (n < 1 ? n.toFixed(2) : (n < 10 ? n.toFixed(1) : Math.round(n)));
+  // 阈值配色同 KVM：>80% 红、>50% 橙、其余绿；内存未知用灰
+  const color = p => p > 80 ? '#ef4444' : (p > 50 ? '#f59e0b' : '#22c55e');
+  const bar = (p, c) => `<div class="ubar"><i style="width:${p}%;background:${c}"></i></div>`;
+  const memLbl = hasMem ? `${num(mem)}% 内存` : (running ? '未知' : '0% 内存');
+  return `<div class="usage-cell">` +
+    `<div class="usage-row">${bar(cpu, color(cpu))}<span class="ulabel">${num(cpu)}% CPU</span></div>` +
+    `<div class="usage-row">${bar(mem, hasMem ? color(mem) : '#94a3b8')}<span class="ulabel">${memLbl}</span></div>` +
+  `</div>`;
+}
+
+function filtered() {
+  const kw = (document.getElementById('searchInput').value || '').toLowerCase();
+  const status = document.getElementById('fStatus').value;
+  return ALL.filter(v =>
+    (!kw || (v.name || '').toLowerCase().includes(kw) || String(v.vmid).includes(kw) ||
+      (v.tags || '').toLowerCase().includes(kw) || (v.node || '').toLowerCase().includes(kw) ||
+      ((EXTRAS[v.vmid] || {}).ip || '').includes(kw)) &&
+    (!status || v.status === status));
+}
+
+function render() {
+  const rows = filtered();
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE));
+  if (page > totalPages) page = totalPages;
+  if (page < 1) page = 1;
+  const start = (page - 1) * PAGE;
+  const pageRows = rows.slice(start, start + PAGE);
+  // 表头（批量模式下多一列勾选；全选框状态随当前页同步）
+  const allChecked = pageRows.length > 0 && pageRows.every(v => selected.has(String(v.vmid)));
+  document.getElementById('tableHeader').innerHTML =
+    (batchMode ? `<th class="th-checkbox"><input type="checkbox" class="vm-checkbox" ${allChecked ? 'checked' : ''} onchange="toggleAll(this.checked)"></th>` : '') +
+    `<th class="col-id" style="width:56px">ID</th>` +
+    COLS.map(c => c === '虚拟机名称'
+      ? `<th style="width:${COL_W[c]}px">${c}</th>`
+      : `<th class="col-c${c === 'CPU/内存使用率' ? ' col-usage' : ''}" style="width:${COL_W[c]}px">${c}</th>`).join('');
+
+  document.getElementById('vmRows').innerHTML = pageRows.map(v => {
+    const ex = EXTRAS[v.vmid] || {};
+    const running = v.status === 'running';
+    const ip = ex.ip || (running ? '<span class="muted">未启用Agent</span>' : '—');
+    const os = ex.os || (running ? '<span class="muted">未启用Agent</span>' : '—');
+    const name = v.name || 'vm-' + v.vmid;
+    return `
+  <tr>
+    ${batchMode ? `<td class="th-checkbox"><input type="checkbox" class="vm-checkbox" ${selected.has(String(v.vmid)) ? 'checked' : ''} onchange="toggleSel('${v.vmid}', this.checked)"></td>` : ''}
+    <td class="muted">${v.vmid}</td>
+    <td><a class="vm-name" href="vm-detail.html?vmid=${v.vmid}" title="${esc(name)}">${esc(name)}</a></td>
+    <td class="col-c">${statusTag(v.status)}</td>
+    <td class="col-c">${esc(v.node)}</td>
+    <td class="col-c">${v.maxcpu}核/${gb(v.maxmem)}G</td>
+    <td class="col-c col-usage">${usageCell(v)}</td>
+    <td class="col-c">${gb(v.maxdisk)} GB</td>
+    <td class="col-c muted">${ip}</td>
+    <td class="col-c muted">${os}</td>
+    <td class="col-c"><div class="actions-cell">
+      <div class="dropdown" data-dd="console-${v.vmid}">
+        <span class="action-link" onclick="toggleDD('console-${v.vmid}')">控制台 <span class="arrow">▾</span></span>
+        <div class="dropdown-menu">
+          <button class="dropdown-item" ${running ? '' : 'disabled'} onclick="openConsole(${v.vmid})">网页控制台</button>
+        </div>
+      </div>
+      <div class="dropdown" data-dd="more-${v.vmid}">
+        <span class="action-link" onclick="toggleDD('more-${v.vmid}')">更多 <span class="arrow">▾</span></span>
+        <div class="dropdown-menu">
+          <button class="dropdown-item" ${running ? 'disabled' : ''} onclick="power(${v.vmid},'start')">开机</button>
+          <button class="dropdown-item" ${running ? '' : 'disabled'} onclick="power(${v.vmid},'shutdown')">软关机</button>
+          <button class="dropdown-item" ${running ? '' : 'disabled'} onclick="power(${v.vmid},'stop')">断电关机</button>
+          <button class="dropdown-item" ${running ? '' : 'disabled'} onclick="power(${v.vmid},'reboot')">重启</button>
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item" onclick="openIsoPicker(${v.vmid})">挂载光盘</button>
+          <button class="dropdown-item" onclick="ejectCdrom(${v.vmid})">弹出光盘</button>
+          <button class="dropdown-item" onclick="location.href='vm-detail.html?vmid=${v.vmid}&amp;panel=boot'">启动顺序</button>
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item" onclick="location.href='vm-detail.html?vmid=${v.vmid}'">查看详情</button>
+          <button class="dropdown-item" onclick="location.href='vm-detail.html?vmid=${v.vmid}&amp;panel=edit'">编辑配置</button>
+          <button class="dropdown-item" onclick="location.href='vm-detail.html?vmid=${v.vmid}&amp;tab=migrate'">迁移</button>
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item danger" onclick="delVm(${v.vmid}, '${(name || '').replace(/'/g, '')}')">删除</button>
+        </div>
+      </div>
+    </div></td>
+  </tr>`;
+  }).join('') || `<tr><td colspan="${batchMode ? 11 : 10}" class="empty">没有匹配的虚拟机</td></tr>`;
+
+  renderPagination(rows.length, totalPages);
+  updateBatchCount();
+  syncAllCheckbox();
+}
+
+/* 分页条：共 N 条 / 上一页 / X / Y / 下一页 / 条数（对齐 KVM vm-list） */
+function renderPagination(total, totalPages) {
+  document.getElementById('paginationArea').innerHTML =
+    `<div class="total">共 ${total} 条</div>` +
+    `<div class="ctrl">` +
+      `<button class="page-btn" ${page <= 1 ? 'disabled' : ''} onclick="page=Math.max(1,page-1);render()">上一页</button>` +
+      `<span>${page} / ${totalPages}</span>` +
+      `<button class="page-btn" ${page >= totalPages ? 'disabled' : ''} onclick="page=Math.min(${totalPages},page+1);render()">下一页</button>` +
+      `<select onchange="PAGE=+this.value;page=1;render()">` +
+        `<option value="5" ${PAGE === 5 ? 'selected' : ''}>5条/页</option>` +
+        `<option value="8" ${PAGE === 8 ? 'selected' : ''}>8条/页</option>` +
+        `<option value="20" ${PAGE === 20 ? 'selected' : ''}>20条/页</option>` +
+      `</select>` +
+    `</div>`;
+}
+
+/* ===== 批量操作（对齐 KVM vm-list 的批量模式） ===== */
+function toggleBatchMode() {
+  batchMode = !batchMode;
+  selected.clear();
+  document.getElementById('batchBar').classList.toggle('active', batchMode);
+  document.getElementById('batchModeBtn').classList.toggle('primary', batchMode);
+  render();
+}
+
+function toggleSel(vmid, on) {
+  if (on) selected.add(String(vmid)); else selected.delete(String(vmid));
+  updateBatchCount();
+  syncAllCheckbox();
+}
+
+/* 表头全选框：当前页全选 → 勾上；部分选中 → 半选（对齐 KVM） */
+function syncAllCheckbox() {
+  const all = document.querySelector('.vm-table thead .vm-checkbox');
+  if (!all) return;
+  const boxes = [...document.querySelectorAll('.vm-table tbody .vm-checkbox')];
+  const every = boxes.length > 0 && boxes.every(b => b.checked);
+  const some = boxes.some(b => b.checked);
+  all.checked = every;
+  all.indeterminate = some && !every;
+}
+
+function toggleAll(on) {
+  const rows = filtered();
+  const start = (page - 1) * PAGE;
+  rows.slice(start, start + PAGE).forEach(v => {
+    if (on) selected.add(String(v.vmid)); else selected.delete(String(v.vmid));
+  });
+  render();
+}
+
+function updateBatchCount() {
+  const n = selected.size;
+  const el = document.getElementById('batchCount');
+  if (el) el.textContent = `已选 ${n} 台`;
+}
+
+async function batchAction(action) {
+  const ids = [...selected].map(Number);
+  if (!ids.length) { toast('请先勾选虚拟机', false); return; }
+  const names = { start: '开机', stop: '关机', reboot: '重启' };
+  if (!await confirmAction(`确认对选中的 ${ids.length} 台虚拟机执行「${names[action]}」？`)) return;
+  try {
+    const res = await API.post('/api/batch', { ids, action });
+    const ok = Object.values(res).filter(v => String(v).startsWith('已下发') || v === '已在运行').length;
+    toast(`批量${names[action]}完成：${ok}/${ids.length} 台成功`);
+    setTimeout(() => location.reload(), 2500);
+  } catch (e) { toast(e.message, false); }
+}
+
+async function batchDelete() {
+  const ids = [...selected].map(Number);
+  if (!ids.length) { toast('请先勾选虚拟机', false); return; }
+  if (!await confirmAction(`高危操作：将删除选中的 ${ids.length} 台虚拟机及其磁盘，且不可恢复！确认继续？`)) return;
+  let ok = 0;
+  for (const id of ids) {
+    try { await API.req('DELETE', `/api/vms/${id}?confirm=${id}`); ok++; } catch (e) { /* 单个失败不影响其余 */ }
+  }
+  toast(`删除指令已下发：${ok}/${ids.length} 台`);
+  setTimeout(() => location.reload(), 3000);
+}
+
+/* 操作列下拉的定位与收起统一在 app.js（toggleDD / placeDropdown），本页不再重复实现：
+   原来这里有一份“只设 top/left、不限制高度”的版本，与首页那份实现不一致；现在两页共用一份。 */
+
+function openConsole(vmid) { window.open('console.html?vmid=' + vmid, '_blank'); }
+
+async function power(vmid, action) {
+  const names = { start: '开机', shutdown: '软关机', stop: '断电关机', reboot: '重启' };
+  if (!await confirmAction(`确认对虚拟机 vm ${vmid} 执行「${names[action]}」？`)) return;
+  try {
+    await API.post(`/api/vms/${vmid}/${action}`);
+    toast(`${names[action]}指令已下发，任务执行中`);
+    setTimeout(() => location.reload(), 2500);
+  } catch (e) { toast(e.message, false); }
+}
+
+async function delVm(vmid, name) {
+  const input = window.prompt(`高危操作：删除虚拟机 vm ${vmid} (${name}) 将同时删除其磁盘与备份引用，且不可恢复！\n如确认，请输入 VMID（${vmid}）：`, '');
+  if (input === null) return;
+  if (input.trim() !== String(vmid)) { toast('VMID 不匹配，已取消', false); return; }
+  try {
+    await API.req('DELETE', `/api/vms/${vmid}?confirm=${vmid}`);
+    toast('删除指令已下发');
+    setTimeout(() => location.reload(), 3000);
+  } catch (e) { toast(e.message, false); }
+}
+</script>
+</body>
+</html>
