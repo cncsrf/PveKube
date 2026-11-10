@@ -151,7 +151,6 @@ install_go() {
   case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; esac
   local ver=1.22.12 url
   for url in \
-    "https://mirrors.aliyun.com/golang/go$ver.linux-$arch.tar.gz" \
     "https://golang.google.cn/dl/go$ver.linux-$arch.tar.gz" \
     "https://go.dev/dl/go$ver.linux-$arch.tar.gz"; do
     say "${c_dim}  下载 $url${c_off}"
