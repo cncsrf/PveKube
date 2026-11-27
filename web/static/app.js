@@ -261,10 +261,21 @@ function drawSpark(canvas, hoverIdx) {
   }
   nonEmpty.forEach((s, si) => {
     const c = colors[(series.indexOf(s)) % colors.length];
+    const len = s.data.length;
     ctx.beginPath();
-    s.data.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
+    if (opts.smooth && len > 2) {
+      // 相邻点中点作锚，二次贝塞尔穿过每个点，曲线更圆润、不再像锯齿
+      ctx.moveTo(x(0), y(s.data[0]));
+      for (let i = 1; i < len - 1; i++) {
+        ctx.quadraticCurveTo(x(i), y(s.data[i]),
+          (x(i) + x(i + 1)) / 2, (y(s.data[i]) + y(s.data[i + 1])) / 2);
+      }
+      ctx.quadraticCurveTo(x(len - 1), y(s.data[len - 1]), x(len - 1), y(s.data[len - 1]));
+    } else {
+      s.data.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
+    }
     ctx.strokeStyle = c; ctx.lineWidth = 1.8; ctx.stroke();
-    ctx.lineTo(x(s.data.length - 1), H - padB); ctx.lineTo(x(0), H - padB); ctx.closePath();
+    ctx.lineTo(x(len - 1), H - padB); ctx.lineTo(x(0), H - padB); ctx.closePath();
     const g = ctx.createLinearGradient(0, padT, 0, H - padB);
     g.addColorStop(0, c + '33'); g.addColorStop(1, c + '05');
     ctx.fillStyle = g; ctx.fill();

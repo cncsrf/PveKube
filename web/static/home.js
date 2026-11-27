@@ -105,28 +105,34 @@ const HOME = {
     return rows.map(([k, v]) => `<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
   },
 
-  /* 两张趋势图（最近 12 小时，CPU / 内存均为百分比、统一蓝色）
-     PVE 的 day 粒度是 1 分钟 1 点共 1440 点，截 12 小时后抽稀到约 120 点，曲线才不会糊成一团。 */
+  /* 两张趋势图（最近 24 小时，CPU / 内存均为百分比、统一蓝色）
+     对齐 118 首页做法：按 10 分钟分桶取平均降噪 + 贝塞尔平滑，曲线圆润不再像锯齿。
+     PVE 的 day 粒度是 1 分钟 1 点共 1440 点，分桶后约 144 点。 */
   drawTrends(cpuId, memId) {
     const all = this.d.rrd || [];
     if (!all.length) return;
     const tmax = all[all.length - 1].time || 0;
-    let rows = all.filter(r =>
-      r.time && r.time >= tmax - 12 * 3600 &&
+    const rows = all.filter(r =>
+      r.time && r.time >= tmax - 24 * 3600 &&
       r.cpu != null && r.memused != null && r.memtotal > 0);
     if (!rows.length) return;
-    if (rows.length > 120) {
-      const step = Math.ceil(rows.length / 120);
-      rows = rows.filter((_, i) => i % step === 0 || i === rows.length - 1);
-    }
-    const xl = xLabelsFromRows(rows);
+    const BUCKET = 600;
+    const buckets = [];
+    rows.forEach(r => {
+      const key = Math.floor(r.time / BUCKET);
+      let b = buckets[buckets.length - 1];
+      if (!b || b.key !== key) { b = { key, time: r.time, n: 0, cpu: 0, mem: 0 }; buckets.push(b); }
+      b.n++; b.cpu += r.cpu; b.mem += r.memused / r.memtotal; b.time = r.time;
+    });
+    const avg = buckets.map(b => ({ time: b.time, cpu: b.cpu / b.n, mem: b.mem / b.n }));
+    const xl = xLabelsFromRows(avg);
     const cpu = document.getElementById(cpuId);
     const mem = document.getElementById(memId);
     const pct = v => (v == null ? '—' : fmtPct(v));
-    if (cpu) spark(cpu, [{ key: 'cpu', data: rows.map(r => r.cpu) }],
-      { colors: ['#2f7bf0'], xLabels: xl, labels: ['CPU 使用率'], fmtVal: pct });
-    if (mem) spark(mem, [{ key: 'mem', data: rows.map(r => r.memused / r.memtotal) }],
-      { colors: ['#2f7bf0'], xLabels: xl, labels: ['内存使用率'], fmtVal: pct });
+    if (cpu) spark(cpu, [{ key: 'cpu', data: avg.map(r => r.cpu) }],
+      { colors: ['#2f7bf0'], xLabels: xl, labels: ['CPU 使用率'], fmtVal: pct, smooth: true });
+    if (mem) spark(mem, [{ key: 'mem', data: avg.map(r => r.mem) }],
+      { colors: ['#2f7bf0'], xLabels: xl, labels: ['内存使用率'], fmtVal: pct, smooth: true });
   },
 
   /* CPU/内存使用率双行迷你条（与 vms.html 完全一致） */

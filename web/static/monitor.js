@@ -1,5 +1,5 @@
 /* ===== 健康监测页面 ===== */
-const MON = { range: '1h', memTotal: 0 };
+const MON = { range: '24h', memTotal: 0 };
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -115,10 +115,13 @@ async function loadHistory() {
 }
 
 function setRangeLbl() {
+  // 卡片右上角描述已移除；元素不存在时直接跳过，避免空引用报错
   const map = { '1h': '近 1 小时', '24h': '近 24 小时', '7d': '近 7 天' };
   const t = map[MON.range];
-  document.getElementById('cpuRangeLbl').textContent = t;
-  document.getElementById('memRangeLbl').textContent = t;
+  const cpu = document.getElementById('cpuRangeLbl');
+  const mem = document.getElementById('memRangeLbl');
+  if (cpu) cpu.textContent = t;
+  if (mem) mem.textContent = t;
 }
 
 async function loadAll() {

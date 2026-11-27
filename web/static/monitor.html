@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>健康监测 - 维立方 PVE 管理面板</title>
-<link rel="stylesheet" href="style.css?v=20261110q">
+<link rel="stylesheet" href="style.css?v=20261127r">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -17,8 +17,8 @@
     </div>
     <div class="crumb-actions">
       <div class="seg" id="rangeSeg">
-        <button type="button" data-range="1h" class="active">1 小时</button>
-        <button type="button" data-range="24h">24 小时</button>
+        <button type="button" data-range="1h">1 小时</button>
+        <button type="button" data-range="24h" class="active">24 小时</button>
         <button type="button" data-range="7d">7 天</button>
       </div>
     </div>
@@ -35,15 +35,15 @@
   <!-- 趋势图：3×2 六张（CPU / 内存 / 网络 / 磁盘 I/O / 负载 / IO 压力） -->
   <div class="monitor-charts">
     <div class="card chart-card">
-      <div class="card-head"><h3>CPU 使用率趋势</h3><span class="head-extra" id="cpuRangeLbl">近 1 小时</span></div>
+      <div class="card-head"><h3>CPU 使用率趋势</h3></div>
       <div class="chart-box"><canvas class="chart" id="cpuChart"></canvas></div>
     </div>
     <div class="card chart-card">
-      <div class="card-head"><h3>内存使用率趋势</h3><span class="head-extra" id="memRangeLbl">近 1 小时</span></div>
+      <div class="card-head"><h3>内存使用率趋势</h3></div>
       <div class="chart-box"><canvas class="chart" id="memChart"></canvas></div>
     </div>
     <div class="card chart-card">
-      <div class="card-head"><h3>系统负载 Load Average</h3><span class="head-extra">1 分钟平均</span></div>
+      <div class="card-head"><h3>系统负载 Load Average</h3></div>
       <div class="chart-box"><canvas class="chart" id="loadChart"></canvas></div>
     </div>
     <div class="card chart-card">
@@ -87,8 +87,8 @@
 </div>
 <footer>维立方 PVE 管理面板 · PveKube</footer>
 
-<script src="api.js?v=20261110q"></script>
-<script src="app.js?v=20261110q"></script>
-<script src="monitor.js?v=20261110q"></script>
+<script src="api.js?v=20261127r"></script>
+<script src="app.js?v=20261127r"></script>
+<script src="monitor.js?v=20261127r"></script>
 </body>
 </html>
